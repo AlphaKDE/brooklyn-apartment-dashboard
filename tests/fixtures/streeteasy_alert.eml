@@ -1,0 +1,27 @@
+From: StreetEasy <noreply@email.streeteasy.com>
+To: me@example.com
+Subject: 3 new rentals match your saved search
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<table>
+ <tr><td>
+  <a href="https://click.email.streeteasy.com/?qs=abc1"><img src="x.jpg"></a>
+  <div><b>$5,200</b> &middot; 2 beds &middot; 1 bath</div>
+  <div><a href="https://click.email.streeteasy.com/?qs=abc1">1000 Bergen Street #4B</a></div>
+  <div>Rental unit in Crown Heights &middot; No Fee &middot; Washer/Dryer in unit &middot; Gym</div>
+ </td></tr>
+ <tr><td>
+  <div>$3,150 &middot; Studio &middot; 1 bath</div>
+  <div><a href="https://streeteasy.com/building/foo/2c">55 Hanson Place #2C</a></div>
+  <div>Fort Greene &middot; Doorman &middot; 1 month free</div>
+ </td></tr>
+ <tr><td>
+  <div>$7,900 &middot; 2 beds &middot; 2 baths</div>
+  <div><a href="https://streeteasy.com/building/bar/12a">50 Bridge Park Drive #12A</a></div>
+  <div>DUMBO &middot; Roof deck &middot; Washer/dryer</div>
+ </td></tr>
+ <tr><td><a href="https://streeteasy.com/unsubscribe">Unsubscribe</a></td></tr>
+</table>
+</body></html>
