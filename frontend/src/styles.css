@@ -1,0 +1,33 @@
+:root { font-family: system-ui, -apple-system, sans-serif; color: #1f2328; background: #fafafa; }
+body { margin: 0; }
+.layout { display: grid; grid-template-columns: 280px 1fr; min-height: 100vh; }
+aside { background: #fff; border-right: 1px solid #ddd; padding: 16px; }
+aside h1 { font-size: 1.2rem; margin-top: 0; }
+main { padding: 16px 24px; overflow-x: auto; }
+nav { display: flex; gap: 4px; border-bottom: 1px solid #ddd; margin-bottom: 16px; }
+nav button { border: none; background: none; padding: 8px 14px; cursor: pointer; font-size: 0.95rem; border-bottom: 2px solid transparent; }
+nav button[aria-selected="true"] { border-bottom-color: #0969da; font-weight: 600; }
+label { display: block; margin: 8px 0; font-size: 0.9rem; }
+label.inline { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; }
+input, select, textarea { font: inherit; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; }
+label > input:not([type="checkbox"]), label > textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; }
+button { font: inherit; padding: 5px 12px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; }
+button[type="submit"] { background: #0969da; color: #fff; border-color: #0969da; }
+button:disabled { opacity: 0.5; cursor: default; }
+fieldset { border: none; padding: 0; margin: 8px 0; }
+legend { font-size: 0.9rem; margin-bottom: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.85rem; background: #fff; }
+th, td { border-bottom: 1px solid #eee; padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #f3f4f6; }
+tr.failing { color: #888; }
+td.score { font-weight: 700; }
+.small { font-size: 0.8rem; color: #555; }
+.metrics { display: flex; gap: 16px; margin-bottom: 12px; }
+.metrics div { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 16px; font-size: 0.8rem; color: #555; }
+.metrics span { display: block; font-size: 1.5rem; font-weight: 700; color: #1f2328; }
+.filters { margin-bottom: 8px; }
+.row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin: 8px 0; }
+.map { height: 420px; margin-top: 16px; border-radius: 8px; }
+.error { color: #cf222e; }
+.warn { color: #9a6700; }
+.data { max-width: 720px; }
