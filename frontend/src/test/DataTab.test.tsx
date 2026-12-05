@@ -1,0 +1,42 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import DataTab from "../components/DataTab";
+import { mockFetch } from "./fetchMock";
+
+const STATUS = { gmailConfigured: false, stabilizedBuildings: { Brooklyn: 0, Manhattan: 0 } };
+
+describe("DataTab", () => {
+  it("adds a listing by hand", async () => {
+    const calls = mockFetch({ "GET /api/import/status": STATUS, "POST /api/listings": { added: 1, updated: 0 } });
+    const onImported = vi.fn();
+    render(<DataTab onImported={onImported} />);
+    await userEvent.type(screen.getByLabelText(/Address, with unit/), "1000 Bergen St #4B");
+    await userEvent.type(screen.getByLabelText(/Total rent/), "5200");
+    await userEvent.type(screen.getByLabelText(/Description/), "washer/dryer, gym");
+    await userEvent.click(screen.getByRole("button", { name: "Add listing" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Added.");
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
+      address: "1000 Bergen St #4B", price: 5200, beds: 2, description: "washer/dryer, gym",
+    });
+    expect(onImported).toHaveBeenCalled();
+  });
+
+  it("disables Gmail import until it is configured", async () => {
+    mockFetch({ "GET /api/import/status": STATUS });
+    render(<DataTab onImported={() => {}} />);
+    expect(await screen.findByText(/Set GMAIL_USER/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pull StreetEasy/ })).toBeDisabled();
+  });
+
+  it("loads a stabilized list and reports matches", async () => {
+    mockFetch({
+      "GET /api/import/status": STATUS,
+      "POST /api/import/stabilized/Brooklyn": { buildings: 12345, matchingListings: 2 },
+    });
+    render(<DataTab onImported={() => {}} />);
+    const buttons = await screen.findAllByRole("button", { name: "Download and load" });
+    await userEvent.click(buttons[0]);
+    expect(await screen.findByRole("status")).toHaveTextContent("12,345 Brooklyn buildings loaded. 2 of your listings match.");
+  });
+});

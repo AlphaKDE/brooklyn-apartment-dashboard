@@ -1,8 +1,12 @@
-__pycache__/
-*.pyc
-.venv/
+# Backend
+backend/target/
+backend/data/
+*.mv.db
+*.lock.db
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Local secrets
 .env
-data/aptdash.sqlite3*
-data/inbox/
-.pytest_cache/
-.ruff_cache/

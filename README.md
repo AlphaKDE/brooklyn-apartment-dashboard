@@ -1,30 +1,58 @@
 # Brooklyn apartment dashboard
 
-A local Streamlit dashboard for a May 2027 move to Brooklyn (or Manhattan). It
-gathers listings from your StreetEasy and Zillow alert emails, open Housing
-Connect lotteries, and the city's rent-stabilized building list. It then
-scores each listing on rent share, commute to 200 West St, and amenities.
+A local dashboard for a May 2027 move to Brooklyn (or Manhattan). It has a
+Spring Boot API and a React frontend. It gathers listings from your StreetEasy
+and Zillow alert emails, open Housing Connect lotteries, and the city's
+rent-stabilized building list. It then scores each listing on rent share,
+commute to 200 West St, and amenities.
 
 ## Quick start
 
+You need Java 21 and Node 22.
+
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env    # optional: Gmail address + app password for alert emails
-streamlit run app.py
+# Terminal 1: API on http://localhost:8080
+cd backend
+export GMAIL_USER=you@gmail.com GMAIL_APP_PASSWORD="xxxx xxxx xxxx xxxx"   # optional, see below
+./mvnw spring-boot:run
+
+# Terminal 2: UI on http://localhost:5173, which proxies /api to the backend
+cd frontend
+npm install
+npm run dev
 ```
 
-Open http://localhost:8501. Your data stays in `data/aptdash.sqlite3`, which
+Your data stays in an H2 file database at `backend/data/aptdash.mv.db`, which
 git ignores. That includes listings, roommates, settings and your income.
 
-## Tabs
+## Layout
 
-| Tab | What it does |
-| --- | --- |
-| Listings | Shows listings that pass the hard filters, ranked by score, on a map. Lets you set a listing's status (new, contacted, touring, applied, passed), confirm its washer/dryer, and add notes. |
-| Lotteries | Loads open Housing Connect lotteries from NYC Open Data (`vy5i-a666`) and shows the ones with units in your AMI band. Enter your income in the sidebar for this. |
-| Roommates | An editable table for tracking roommate candidates. |
-| Data sources | Pulls alert emails from Gmail over IMAP, imports `.eml` files from `data/inbox/`, adds a listing by hand, and downloads the rent-stabilized building lists. |
+```
+backend/   Spring Boot 4, Java 21, JPA + H2
+  service/   CommuteService, ScoringService, LotteryService, GeocodeService,
+             ListingEmailParser, MailImportService, StabilizedService, IngestService
+  web/       REST controllers under /api
+  tools/     StationTimesBuilder (rebuilds the commute table from MTA GTFS)
+frontend/  React 19 + TypeScript + Vite, react-leaflet map, Vitest tests
+```
+
+## API
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET / PUT | `/api/settings` | Search targets: budget, commute, boroughs, washer/dryer, income |
+| GET | `/api/listings` | Listings with score, pass/fail, your share, commute tier, reasons and flags |
+| POST | `/api/listings` | Adds a listing by hand; amenities are detected from the description |
+| PATCH | `/api/listings/{id}` | Updates `status`, `notes`, `washerDryer` (`yes`/`no`/`unknown`) or `gym` |
+| GET | `/api/lotteries?refresh=` | Open Housing Connect lotteries with your AMI band and eligibility |
+| GET / POST / PUT / DELETE | `/api/roommates` | Roommate tracker |
+| GET | `/api/import/status` | Whether Gmail is configured, and how many stabilized buildings are loaded |
+| POST | `/api/import/gmail?since=YYYY-MM-DD` | Pulls alert emails over IMAP, read-only |
+| POST | `/api/import/eml` | Uploads saved `.eml` files (multipart field `files`) |
+| POST | `/api/import/stabilized/{borough}` | Downloads and parses the DHCR building PDF |
+
+When an upstream site (city data, Gmail) fails, the API returns 502 with
+`{"error": "..."}`.
 
 ## Scoring (0 to 100)
 
@@ -48,9 +76,10 @@ Points:
 
 ## Commute model
 
-`data/station_times.csv` holds the weekday 7 to 10 AM travel time from every
-subway station to 200 West St, egress walk included. It is built from the MTA
-static GTFS feed with a reverse Dijkstra over station and route states:
+`backend/src/main/resources/station_times.csv` holds the weekday 7 to 10 AM
+travel time from every subway station to 200 West St, egress walk included. It
+is built from the MTA static GTFS feed with a reverse Dijkstra over station and
+route states:
 
 - Boarding costs half the route's AM headway.
 - Riding uses the median scheduled time between consecutive stops.
@@ -61,7 +90,8 @@ station's time). Rebuild it when the MTA publishes a new schedule:
 
 ```bash
 curl -o /tmp/gtfs.zip https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip
-python scripts/build_station_times.py /tmp/gtfs.zip data/station_times.csv
+cd backend && ./mvnw -q compile
+java -cp target/classes dev.alphakde.aptdash.tools.StationTimesBuilder /tmp/gtfs.zip src/main/resources/station_times.csv
 ```
 
 These are estimates, typically within about 5 minutes. Check finalists in
@@ -70,21 +100,21 @@ Google Maps.
 ## Gmail alerts
 
 1. Turn on 2-step verification, then create an app password at https://myaccount.google.com/apppasswords.
-2. Put `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `.env`.
+2. Export `GMAIL_USER` and `GMAIL_APP_PASSWORD` before starting the backend.
 3. In Data sources, click "Pull StreetEasy / Zillow alerts".
 
-The dashboard opens the inbox read-only and reads only mail from
-streeteasy.com and zillow.com. It never scrapes the sites, because
+The inbox is opened read-only, and only mail from streeteasy.com and
+zillow.com is read. The dashboard never scrapes the sites, because
 StreetEasy's terms forbid it.
 
 ## Known limits
 
 - The alert-email parser was written against sample emails. If real
-  StreetEasy or Zillow emails parse poorly, save one as `.eml` into
-  `tests/fixtures/` and extend `aptdash/listings.py`.
+  StreetEasy or Zillow emails parse poorly, add one to
+  `backend/src/test/resources/fixtures/` and extend `ListingEmailParser`.
 - The rent-stabilized PDF parser expects rows that start with ZIP then
-  building number. Check it against the real file with
-  `python -m aptdash.stabilized /tmp/dhcr-Brooklyn.pdf`.
+  building number. Check it against the real file once it's loaded: the Data
+  sources tab shows the building count.
 - A building on the stabilized list has at least one stabilized unit. That
   doesn't mean the listed unit is one, so ask the landlord.
 - Geocoding uses NYC Planning Labs GeoSearch, which is free and needs no key.
@@ -92,8 +122,8 @@ StreetEasy's terms forbid it.
 ## Development
 
 ```bash
-pip install -r requirements-dev.txt
-ruff check . && pytest -q
+cd backend && ./mvnw verify                                       # JUnit 5: unit, MockMvc, JPA
+cd frontend && npm run typecheck && npm test && npm run build     # Vitest + Testing Library
 ```
 
 CI runs both on every push and pull request.
