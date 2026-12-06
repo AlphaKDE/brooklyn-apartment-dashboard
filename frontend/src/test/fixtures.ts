@@ -10,5 +10,9 @@ export function listing(over: Partial<Listing> = {}): Listing {
 }
 
 export function view(over: Partial<ListingView> = {}, l: Partial<Listing> = {}): ListingView {
-  return { listing: listing(l), score: 80, passes: true, share: 2600, tier: "A", reasons: [], flags: [], ...over };
+  return {
+    listing: listing(l), score: 80, passes: true, share: 2600, tier: "A", reasons: [], flags: [],
+    building: { level: "ok", penalty: 0, notes: ["24 apartments"], hpdUrl: "https://hpdonline.nyc.gov/hpdonline/building/1" },
+    ...over,
+  };
 }

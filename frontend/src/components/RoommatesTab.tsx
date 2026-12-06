@@ -17,9 +17,10 @@ export default function RoommatesTab() {
 
   return (
     <section>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="notice bad">{error}</p>}
       <form
-        className="row"
+        className="card card-pad row"
+        style={{ marginBottom: 16 }}
         onSubmit={(e) => {
           e.preventDefault();
           if (!draft.name.trim()) return;
@@ -38,17 +39,18 @@ export default function RoommatesTab() {
         <input aria-label="move date" type="date" value={draft.moveDate} onChange={(e) => setDraft({ ...draft, moveDate: e.target.value })} />
         <button type="submit">Add roommate</button>
       </form>
+      <div className="table-wrap">
       <table>
         <thead>
-          <tr><th>Name</th><th>Contact</th><th>Budget</th><th>Move date</th><th>Status</th><th>Notes</th><th></th></tr>
+          <tr><th>Name</th><th>Contact</th><th className="right">Budget</th><th>Move date</th><th>Status</th><th>Notes</th><th></th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
               <td>{r.name}</td>
               <td>{r.contact}</td>
-              <td>{r.budget ? `$${r.budget}` : ""}</td>
-              <td>{r.moveDate}</td>
+              <td className="right num">{r.budget ? `$${r.budget.toLocaleString("en-US")}` : ""}</td>
+              <td className="num">{r.moveDate}</td>
               <td>
                 <select aria-label={`status for ${r.name}`} value={r.status} onChange={(e) => run(api.updateRoommate({ ...r, status: e.target.value }))}>
                   {ROOMMATE_STATUSES.map((s) => <option key={s}>{s}</option>)}
@@ -66,6 +68,8 @@ export default function RoommatesTab() {
           ))}
         </tbody>
       </table>
+      {rows.length === 0 && <div className="empty"><strong>No roommate candidates yet.</strong>Add someone above to start tracking.</div>}
+      </div>
     </section>
   );
 }

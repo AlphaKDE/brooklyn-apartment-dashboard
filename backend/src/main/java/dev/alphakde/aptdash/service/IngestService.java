@@ -3,7 +3,12 @@ package dev.alphakde.aptdash.service;
 import dev.alphakde.aptdash.domain.Listing;
 import dev.alphakde.aptdash.domain.ListingRepository;
 import dev.alphakde.aptdash.service.ListingEmailParser.ParsedListing;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -18,13 +23,51 @@ public class IngestService {
     private final GeocodeService geocoder;
     private final CommuteService commute;
     private final StabilizedService stabilized;
+    private final BuildingRecordService buildings;
 
     public IngestService(ListingRepository listings, GeocodeService geocoder, CommuteService commute,
-                         StabilizedService stabilized) {
+                         StabilizedService stabilized, BuildingRecordService buildings) {
         this.listings = listings;
         this.geocoder = geocoder;
         this.commute = commute;
         this.stabilized = stabilized;
+        this.buildings = buildings;
+    }
+
+    static final Duration BUILDING_RECORD_TTL = Duration.ofDays(7);
+
+    /** Re-checks every listing's building record (and finds the building ids of older listings). */
+    @Transactional
+    public int refreshBuildings() {
+        int checked = 0;
+        for (Listing l : listings.findAll()) {
+            if (l.bbl == null && !NOT_IN_NYC.equals(l.borough)) {
+                try {
+                    var place = locate(l.address, l.neighborhood);
+                    if (place != null) {
+                        l.bbl = place.bbl();
+                        l.bin = place.bin();
+                    }
+                } catch (RuntimeException e) {
+                    continue;
+                }
+            }
+            l.buildingCheckedAt = null;
+            if (checkBuilding(l)) checked++;
+        }
+        return checked;
+    }
+
+    /** Fetches the building record when it's missing or stale. False when there's nothing to look up or the city API fails. */
+    boolean checkBuilding(Listing l) {
+        if (l.bbl == null && l.bin == null) return false;
+        if (l.buildingCheckedAt != null && l.buildingCheckedAt.isAfter(Instant.now().minus(BUILDING_RECORD_TTL))) return true;
+        try {
+            buildings.apply(l, buildings.fetch(l.bin, l.bbl, LocalDate.now()));
+            return true;
+        } catch (RuntimeException e) {
+            return false; // city API down or slow: keep the old record and try next time
+        }
     }
 
     @Transactional
@@ -48,6 +91,14 @@ public class IngestService {
             if (p.url() != null) l.url = p.url();
             if (p.source() != null) l.source = p.source();
             if (p.raw() != null) l.raw = p.raw();
+            if (p.neighborhood() != null && !sameName(p.neighborhood(), l.neighborhood)) {
+                // The email names a different neighborhood than the stored location: locate it again.
+                l.lat = l.lon = l.commuteMin = null;
+                l.borough = l.commuteVia = l.bbl = l.bin = null;
+                l.buildingCheckedAt = null;
+            }
+            if (p.neighborhood() != null) l.neighborhood = p.neighborhood(); // the listing site's spelling
+            applyMarketStatus(l, p);
             applyFeatures(l, p.features());
             enrich(l, stabilizedKeys);
             listings.save(l);
@@ -55,6 +106,22 @@ public class IngestService {
             else updated++;
         }
         return new Counts(added, updated);
+    }
+
+    /**
+     * Off the market once an email says "Rented" / "De-listed"; back on only if a newer email
+     * shows it active again (re-pulls replay old alerts, which must not undo a later update).
+     */
+    static void applyMarketStatus(Listing l, ParsedListing p) {
+        Instant seen = p.seenAt() != null ? p.seenAt() : Instant.now();
+        if (l.lastSeenAt == null || seen.isAfter(l.lastSeenAt)) l.lastSeenAt = seen;
+        if (p.offMarket()) {
+            if (!l.offMarket || l.offMarketSince == null || seen.isAfter(l.offMarketSince)) l.offMarketSince = seen;
+            l.offMarket = true;
+        } else if (l.offMarket && l.offMarketSince != null && seen.isAfter(l.offMarketSince)) {
+            l.offMarket = false;
+            l.offMarketSince = null;
+        }
     }
 
     private static Boolean merge(Boolean current, Boolean seen) {
@@ -74,14 +141,17 @@ public class IngestService {
 
     void enrich(Listing l, Set<String> stabilizedKeys) {
         if (l.lat == null) {
-            String query = l.address.contains(",") ? l.address : l.address + ", New York, NY";
             try {
-                var place = geocoder.geocode(query);
+                var place = locate(l.address, l.neighborhood);
                 if (place != null) {
                     l.lat = place.lat();
                     l.lon = place.lon();
-                    if (l.borough == null) l.borough = place.borough();
+                    l.borough = place.borough();
+                    l.bbl = place.bbl();
+                    l.bin = place.bin();
                     if (l.neighborhood == null) l.neighborhood = place.neighborhood();
+                } else {
+                    l.borough = NOT_IN_NYC;
                 }
             } catch (RuntimeException e) {
                 // network trouble: keep the listing; the UI shows "commute unknown"
@@ -96,6 +166,58 @@ public class IngestService {
         }
         String building = AddressNormalizer.normalize(l.address);
         l.stabilized = building != null && stabilizedKeys.contains(building);
+        checkBuilding(l);
+    }
+
+    /** Borough for an address GeoSearch can't place in NYC, e.g. a Jersey City listing. */
+    public static final String NOT_IN_NYC = "Not found in NYC";
+    static final List<String> BOROUGHS = List.of("Brooklyn", "Manhattan", "Queens", "Bronx", "Staten Island");
+
+    /**
+     * Alert emails give a street address without a borough, and many street names exist in several
+     * boroughs. Try each borough and keep results whose house number matches (GeoSearch otherwise
+     * falls back to a different building). Prefer the one in the neighborhood the email names.
+     */
+    GeocodeService.Place locate(String address, String neighborhood) {
+        if (address.contains(",")) return geocoder.geocode(address); // typed by hand, with the city
+        String number = houseNumber(address);
+        GeocodeService.Place first = null;
+        for (String borough : BOROUGHS) {
+            var p = geocoder.geocode(address + ", " + borough + ", NY");
+            if (p == null) continue;
+            if (p.label() != null && !houseNumber(p.label()).equals(number)) continue;
+            if (neighborhood == null || sameName(neighborhood, p.neighborhood())) return p;
+            if (first == null) first = p;
+        }
+        return first;
+    }
+
+    static String houseNumber(String address) {
+        String[] tokens = address.trim().split("\\s+", 2);
+        return tokens[0].toUpperCase(Locale.ROOT);
+    }
+
+    /** "Cypress Hills" vs "Cypres Hills", "Prospect-Lefferts Gardens" vs "Prospect Lefferts Gardens". */
+    static boolean sameName(String a, String b) {
+        if (a == null || b == null) return false;
+        String x = a.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+        String y = b.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+        return !x.isEmpty() && !y.isEmpty() && editDistance(x, y) <= 2;
+    }
+
+    private static int editDistance(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int[] cur = new int[b.length() + 1];
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            prev = cur;
+        }
+        return prev[b.length()];
     }
 
     @Transactional

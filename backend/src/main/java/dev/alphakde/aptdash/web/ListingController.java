@@ -30,7 +30,7 @@ public class ListingController {
     static final Set<String> STATUSES = Set.of("new", "contacted", "touring", "applied", "passed");
 
     public record ListingView(Listing listing, double score, boolean passes, Double share, String tier,
-                              List<String> reasons, List<String> flags) {}
+                              List<String> reasons, List<String> flags, ScoringService.Building building) {}
 
     public record NewListing(@NotBlank String address, String url, @Positive int price, Double beds,
                              String description) {}
@@ -58,7 +58,7 @@ public class ListingController {
                 .map(l -> {
                     var r = scoring.score(l, s);
                     return new ListingView(l, r.score(), r.passes(), r.share(), CommuteService.tier(l.commuteMin),
-                            r.reasons(), r.flags());
+                            r.reasons(), r.flags(), r.building());
                 })
                 .sorted(Comparator.comparingDouble(ListingView::score).reversed())
                 .toList();
@@ -67,7 +67,7 @@ public class ListingController {
     @PostMapping
     public IngestService.Counts add(@Valid @RequestBody NewListing body) {
         var p = new ParsedListing(body.address(), body.price(), body.beds(), null, body.url(), "manual",
-                ListingEmailParser.detectFeatures(body.description()), body.description());
+                ListingEmailParser.detectFeatures(body.description()), body.description(), null);
         return ingest.ingest(List.of(p));
     }
 

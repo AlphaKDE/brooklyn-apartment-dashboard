@@ -8,12 +8,51 @@ import org.springframework.stereotype.Service;
 
 /**
  * Hard filters and the 0-100 score from the targets doc. Points: price 35, commute 25, gym 10,
- * luxury 10, stabilized/lottery 10, no-fee/concession 10.
+ * luxury 10, stabilized/lottery 10, no-fee/concession 10, minus up to 10 for the building's
+ * NYC maintenance record (see {@link #building}).
  */
 @Service
 public class ScoringService {
 
-    public record Result(boolean passes, double score, Double share, List<String> reasons, List<String> flags) {}
+    public record Result(boolean passes, double score, Double share, List<String> reasons, List<String> flags,
+                         Building building) {}
+
+    /** level: "ok", "watch" (1-4 points off), "bad" (5+ off) or "unknown" (not checked yet). */
+    public record Building(String level, int penalty, List<String> notes, String hpdUrl) {}
+
+    /**
+     * Penalty from the building's record, scaled to its size so a 400-unit tower isn't judged like
+     * a walk-up. Hazards: 2.5 points per open Class C violation per 10 apartments, at most 5.
+     * Complaints: 1 point per 4 HPD complaints per 10 apartments in the last year (heat and hot
+     * water count double), at most 5.
+     */
+    public static Building building(Listing l) {
+        if (l.buildingCheckedAt == null) return new Building("unknown", 0, List.of("Not checked yet"), null);
+        double units = l.buildingUnits == null || l.buildingUnits < 1 ? 10 : l.buildingUnits;
+        int classC = l.openClassC == null ? 0 : l.openClassC;
+        int complaints = l.complaints12m == null ? 0 : l.complaints12m;
+        int heat = l.heatComplaints12m == null ? 0 : l.heatComplaints12m;
+        int hazard = (int) Math.min(5, Math.round(classC * 10 / units * 2.5));
+        int upkeep = (int) Math.min(5, Math.round((complaints + heat) * 10 / units / 4));
+        int penalty = hazard + upkeep;
+
+        List<String> notes = new ArrayList<>();
+        if (l.hpdBuildingId == null) {
+            notes.add("No HPD record (often a new or small building)");
+        } else {
+            if (l.buildingUnits != null) notes.add(l.buildingUnits + " apartments");
+            notes.add(String.format("%d open violations, %d hazardous (Class C)", nz(l.openViolations), classC));
+            notes.add(String.format("%d HPD complaints in 12 months, %d heat/hot water", complaints, heat));
+        }
+        if (l.noise311 != null && l.noise311 > 0) notes.add(l.noise311 + " noise complaints to 311 in 12 months");
+        String level = penalty >= 5 ? "bad" : penalty > 0 ? "watch" : "ok";
+        String url = l.hpdBuildingId == null ? null : BuildingRecordService.HPD_ONLINE + l.hpdBuildingId;
+        return new Building(level, penalty, notes, url);
+    }
+
+    private static int nz(Integer i) {
+        return i == null ? 0 : i;
+    }
 
     /** Your share of the rent: split evenly when there are 2+ bedrooms. */
     public static Double yourShare(Integer price, Double beds) {
@@ -41,6 +80,7 @@ public class ScoringService {
         int cap = solo ? s.maxSoloRent : s.maxShare;
         int ideal = Math.min(s.idealShare, cap);
 
+        if (l.offMarket) reasons.add("off the market (rented or de-listed)");
         if (share == null) {
             reasons.add("no price");
         } else if (share > cap) {
@@ -54,7 +94,9 @@ public class ScoringService {
         }
 
         List<String> boroughs = s.boroughList();
-        if (!boroughs.isEmpty() && l.borough != null && !l.borough.isBlank() && !boroughs.contains(l.borough.trim())) {
+        if (IngestService.NOT_IN_NYC.equals(l.borough)) {
+            reasons.add("address not found in NYC (outside the city, or a typo)");
+        } else if (!boroughs.isEmpty() && l.borough != null && !l.borough.isBlank() && !boroughs.contains(l.borough.trim())) {
             reasons.add(l.borough + " not in " + String.join(", ", boroughs));
         }
 
@@ -74,7 +116,9 @@ public class ScoringService {
         pts += Math.min(lux, 2) * 5;
         if (l.stabilized || l.lottery) pts += 10;
         if (yes(l.noFee) || yes(l.concession)) pts += 10;
+        Building b = building(l);
+        pts = Math.max(0, pts - b.penalty());
 
-        return new Result(reasons.isEmpty(), Math.round(pts * 10) / 10.0, share, reasons, flags);
+        return new Result(reasons.isEmpty(), Math.round(pts * 10) / 10.0, share, reasons, flags, b);
     }
 }

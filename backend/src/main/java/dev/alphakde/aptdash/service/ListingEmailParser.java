@@ -9,7 +9,9 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,14 +32,42 @@ import org.springframework.stereotype.Component;
 @Component
 public class ListingEmailParser {
 
+    /**
+     * {@code neighborhood} is the one the email names ("Rental in Clinton Hill ..."), or null.
+     * {@code offMarket} is true when the card says the unit is rented or de-listed; {@code seenAt}
+     * is when the email arrived, so a newer email wins over an older one.
+     */
     public record ParsedListing(String address, Integer price, Double beds, Double baths, String url, String source,
-                                Map<String, Boolean> features, String raw) {}
+                                Map<String, Boolean> features, String raw, String neighborhood, boolean offMarket,
+                                Instant seenAt) {
+        public ParsedListing(String address, Integer price, Double beds, Double baths, String url, String source,
+                             Map<String, Boolean> features, String raw, String neighborhood) {
+            this(address, price, beds, baths, url, source, features, raw, neighborhood, false, null);
+        }
+
+        ParsedListing withSource(String url, String source, Instant seenAt) {
+            return new ParsedListing(address, price, beds, baths, url, source, features, raw, neighborhood, offMarket, seenAt);
+        }
+    }
+
+    /** StreetEasy saved-listing updates: "Rented", "De-listed", "OFF-MARKET". */
+    static final Pattern OFF_MARKET = Pattern.compile(
+            "\\b(?:rented|de-?listed|off[- ]market|no longer available)\\b", Pattern.CASE_INSENSITIVE);
 
     static final Map<String, Pattern> SOURCES = Map.of(
             "streeteasy", Pattern.compile("streeteasy\\.com", Pattern.CASE_INSENSITIVE),
             "zillow", Pattern.compile("zillow\\.com", Pattern.CASE_INSENSITIVE));
 
-    static final Pattern PRICE = Pattern.compile("\\$\\s?(\\d{1,2},\\d{3}|\\d{4,5})(?!\\d)");
+    // Monthly rents only: "$1,250,000" (a sale price) must not read as $1,250.
+    static final Pattern PRICE = Pattern.compile("\\$\\s?(\\d{1,2},\\d{3}|\\d{4,5})(?!,?\\d)");
+    /** "Rental unit in Bedford-Stuyvesant 1134 Fulton St", "RENTAL IN CLINTON HILL 97 Grand Ave". */
+    static final Pattern NEIGHBORHOOD = Pattern.compile(
+            "\\b(?:rental(?:\\s+unit)?|condo|co-?op|townhouse|house|apartment|multi-family)\\s+in\\s+"
+                    + "([A-Za-z][A-Za-z.'-]*(?:\\s+[A-Za-z][A-Za-z.'-]*){0,4}?)\\s+(?=\\d)",
+            Pattern.CASE_INSENSITIVE);
+    /** Zillow mail that is not a listing alert: home reports, market updates, newsletters. */
+    static final Pattern NOT_AN_ALERT = Pattern.compile(
+            "my-home@|market-updates@|zmail@|home report|zestimate|housing market update", Pattern.CASE_INSENSITIVE);
     static final Pattern BEDS = Pattern.compile("(\\d+(?:\\.\\d)?)\\s*(?:bd|beds?|br|bedrooms?)\\b", Pattern.CASE_INSENSITIVE);
     static final Pattern STUDIO = Pattern.compile("\\bstudio\\b", Pattern.CASE_INSENSITIVE);
     static final Pattern BATHS = Pattern.compile("(\\d+(?:\\.\\d)?)\\s*(?:ba|baths?|bathrooms?)\\b", Pattern.CASE_INSENSITIVE);
@@ -76,12 +106,35 @@ public class ListingEmailParser {
         String stripped = BATHS.matcher(BEDS.matcher(PRICE.matcher(text).replaceAll(" ")).replaceAll(" ")).replaceAll(" ");
         Matcher addr = ADDRESS.matcher(stripped);
         Double bedCount = hasBeds ? Double.valueOf(beds.group(1)) : (STUDIO.matcher(text).find() ? 0.0 : null);
+        String address = addr.find() ? addr.group().trim() : null;
         return new ParsedListing(
-                addr.find() ? addr.group().trim() : null,
+                address,
                 price.find() ? Integer.valueOf(price.group(1).replace(",", "")) : null,
                 bedCount,
                 baths.find() ? Double.valueOf(baths.group(1)) : null,
-                null, null, detectFeatures(text), text.length() > 500 ? text.substring(0, 500) : text);
+                null, null, detectFeatures(text), text.length() > 500 ? text.substring(0, 500) : text,
+                neighborhood(text, address), OFF_MARKET.matcher(text).find(), null);
+    }
+
+    /** The neighborhood named right before the address, title-cased; null if the card names none. */
+    static String neighborhood(String text, String address) {
+        if (address == null) return null;
+        Matcher m = NEIGHBORHOOD.matcher(text);
+        while (m.find()) {
+            if (text.startsWith(address, m.end())) return titleCase(m.group(1));
+        }
+        return null;
+    }
+
+    static String titleCase(String s) {
+        if (!s.equals(s.toUpperCase(Locale.ROOT))) return s;
+        StringBuilder out = new StringBuilder(s.length());
+        boolean start = true;
+        for (char c : s.toLowerCase(Locale.ROOT).toCharArray()) {
+            out.append(start ? Character.toUpperCase(c) : c);
+            start = c == ' ' || c == '-';
+        }
+        return out.toString();
     }
 
     /** Climbs from a listing link until the enclosing block mentions a price. */
@@ -96,6 +149,10 @@ public class ListingEmailParser {
     }
 
     public List<ParsedListing> parseHtml(String html, String source) {
+        return parseHtml(html, source, null);
+    }
+
+    List<ParsedListing> parseHtml(String html, String source, Instant seenAt) {
         List<ParsedListing> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Element a : Jsoup.parse(html).select("a[href]")) {
@@ -103,8 +160,9 @@ public class ListingEmailParser {
             if (!SOURCES.get(source).matcher(href).find() && !href.contains("click")) continue;
             ParsedListing p = parseCard(cardText(a));
             if (p.price() == null || p.address() == null) continue;
+            if (NOT_AN_ALERT.matcher(p.raw()).find()) continue;
             if (!seen.add(p.address().toLowerCase(Locale.ROOT) + "|" + p.price())) continue;
-            out.add(new ParsedListing(p.address(), p.price(), p.beds(), p.baths(), href, source, p.features(), p.raw()));
+            out.add(p.withSource(href, source, seenAt));
         }
         return out;
     }
@@ -119,6 +177,15 @@ public class ListingEmailParser {
             if (e.getValue().matcher(sb).find()) return e.getKey();
         }
         return null;
+    }
+
+    static boolean isNotAnAlert(Message msg) throws MessagingException {
+        StringBuilder sb = new StringBuilder();
+        if (msg.getFrom() != null) {
+            for (var f : msg.getFrom()) sb.append(f).append(' ');
+        }
+        sb.append(msg.getSubject());
+        return NOT_AN_ALERT.matcher(sb).find();
     }
 
     /** First text/html part, or text/plain wrapped in a pre tag. */
@@ -142,9 +209,10 @@ public class ListingEmailParser {
     public List<ParsedListing> parseMessage(Message msg) {
         try {
             String source = sourceOf(msg);
-            if (source == null) return List.of();
+            if (source == null || isNotAnAlert(msg)) return List.of();
             String html = htmlBody(msg);
-            return html == null ? List.of() : parseHtml(html, source);
+            Date sent = msg.getReceivedDate() != null ? msg.getReceivedDate() : msg.getSentDate();
+            return html == null ? List.of() : parseHtml(html, source, sent == null ? null : sent.toInstant());
         } catch (MessagingException | IOException e) {
             return List.of();
         }

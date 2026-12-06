@@ -1,9 +1,11 @@
 package dev.alphakde.aptdash.web;
 
+import dev.alphakde.aptdash.domain.ListingRepository;
 import dev.alphakde.aptdash.domain.StabilizedBuildingRepository;
 import dev.alphakde.aptdash.service.IngestService;
 import dev.alphakde.aptdash.service.ListingEmailParser;
 import dev.alphakde.aptdash.service.MailImportService;
+import dev.alphakde.aptdash.service.MailSyncService;
 import dev.alphakde.aptdash.service.StabilizedService;
 import jakarta.mail.MessagingException;
 import java.io.IOException;
@@ -27,7 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class ImportController {
     public record ImportResult(int found, int added, int updated) {}
 
-    public record Status(boolean gmailConfigured, Map<String, Long> stabilizedBuildings) {}
+    public record Status(boolean gmailConfigured, Map<String, Long> stabilizedBuildings, MailSyncService.AutoPull autoPull) {}
 
     public record StabilizedResult(String borough, int buildings, int matchingListings) {}
 
@@ -36,9 +38,14 @@ public class ImportController {
     private final IngestService ingest;
     private final StabilizedService stabilized;
     private final StabilizedBuildingRepository stabilizedRepo;
+    private final ListingRepository listingRepo;
+    private final MailSyncService mailSync;
 
     public ImportController(MailImportService mail, ListingEmailParser parser, IngestService ingest,
-                            StabilizedService stabilized, StabilizedBuildingRepository stabilizedRepo) {
+                            StabilizedService stabilized, StabilizedBuildingRepository stabilizedRepo,
+                            ListingRepository listingRepo, MailSyncService mailSync) {
+        this.listingRepo = listingRepo;
+        this.mailSync = mailSync;
         this.mail = mail;
         this.parser = parser;
         this.ingest = ingest;
@@ -50,15 +57,14 @@ public class ImportController {
     public Status status() {
         return new Status(mail.configured(), Map.of(
                 "Brooklyn", stabilizedRepo.countByBorough("Brooklyn"),
-                "Manhattan", stabilizedRepo.countByBorough("Manhattan")));
+                "Manhattan", stabilizedRepo.countByBorough("Manhattan")), mailSync.status());
     }
 
     @PostMapping("/gmail")
     public ImportResult gmail(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate since)
             throws MessagingException {
-        var found = mail.fetch(since);
-        var c = ingest.ingest(found);
-        return new ImportResult(found.size(), c.added(), c.updated());
+        var r = mailSync.pull(since);
+        return new ImportResult(r.found(), r.added(), r.updated());
     }
 
     @PostMapping("/eml")
@@ -71,6 +77,15 @@ public class ImportController {
         }
         var c = ingest.ingest(found);
         return new ImportResult(found.size(), c.added(), c.updated());
+    }
+
+    public record BuildingsResult(int checked, int listings) {}
+
+    /** Re-checks every listing's NYC building record (HPD violations, complaints, 311). Takes a minute. */
+    @PostMapping("/buildings")
+    public BuildingsResult refreshBuildings() {
+        int checked = ingest.refreshBuildings();
+        return new BuildingsResult(checked, (int) listingRepo.count());
     }
 
     @PostMapping("/stabilized/{borough}")

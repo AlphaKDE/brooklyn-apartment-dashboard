@@ -20,6 +20,18 @@ export interface Listing {
   stabilized: boolean;
   status: string;
   notes: string;
+  openClassC?: number | null;
+  offMarket?: boolean;
+  lastSeenAt?: string | null;
+  buildingUnits?: number | null;
+}
+
+/** The building's NYC maintenance record. level: ok, watch, bad or unknown (not checked). */
+export interface BuildingSummary {
+  level: "ok" | "watch" | "bad" | "unknown";
+  penalty: number;
+  notes: string[];
+  hpdUrl: string | null;
 }
 
 export interface ListingView {
@@ -30,6 +42,7 @@ export interface ListingView {
   tier: string;
   reasons: string[];
   flags: string[];
+  building?: BuildingSummary;
 }
 
 export interface Settings {
@@ -80,9 +93,19 @@ export interface ImportResult {
   updated: number;
 }
 
+export interface AutoPull {
+  enabled: boolean;
+  intervalMinutes: number;
+  lastRun: string | null;
+  lastOk: boolean;
+  lastMessage: string | null;
+  nextRun: string | null;
+}
+
 export interface ImportStatus {
   gmailConfigured: boolean;
   stabilizedBuildings: Record<string, number>;
+  autoPull?: AutoPull;
 }
 
 export const STATUSES = ["new", "contacted", "touring", "applied", "passed"] as const;
@@ -129,9 +152,13 @@ export const api = {
     files.forEach((f) => form.append("files", f));
     return request<ImportResult>("/api/import/eml", { method: "POST", body: form });
   },
+  refreshBuildings: () => request<{ checked: number; listings: number }>("/api/import/buildings", { method: "POST" }),
   loadStabilized: (borough: string) =>
     request<{ buildings: number; matchingListings: number }>(`/api/import/stabilized/${borough}`, { method: "POST" }),
 };
+
+export const time = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "-";
 
 export const money = (n: number | null | undefined) =>
   n == null ? "-" : `$${Math.round(n).toLocaleString("en-US")}`;

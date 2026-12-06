@@ -41,7 +41,7 @@ class ApiTest {
         listings.deleteAll();
         roommates.deleteAll();
         when(geocoder.geocode(anyString()))
-                .thenReturn(new GeocodeService.Place(40.6745, -73.9560, "Brooklyn", "Crown Heights"));
+                .thenReturn(new GeocodeService.Place(40.6745, -73.9560, "Brooklyn", "Crown Heights", null));
     }
 
     @Test

@@ -5,8 +5,9 @@ import ListingsTab from "./components/ListingsTab";
 import LotteriesTab from "./components/LotteriesTab";
 import RoommatesTab from "./components/RoommatesTab";
 import DataTab from "./components/DataTab";
+import CompareTab from "./components/CompareTab";
 
-const TABS = ["Listings", "Lotteries", "Roommates", "Data sources"] as const;
+const TABS = ["Listings", "Solo vs roommate", "Lotteries", "Roommates", "Data sources"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -27,8 +28,11 @@ export default function App() {
   return (
     <div className="layout">
       <aside>
-        <h1>Apartment search</h1>
-        {error && <p className="error">Can't reach the API: {error}</p>}
+        <div className="brand">
+          <h1>Apartment search</h1>
+          <p>May 2027 move · commute to 200 West St</p>
+        </div>
+        {error && <p className="notice bad">Can't reach the API: {error}</p>}
         {settings && <SettingsPanel settings={settings} onSave={save} />}
       </aside>
       <main>
@@ -40,6 +44,7 @@ export default function App() {
           ))}
         </nav>
         {tab === "Listings" && <ListingsTab version={version} />}
+        {tab === "Solo vs roommate" && settings && <CompareTab version={version} settings={settings} />}
         {tab === "Lotteries" && <LotteriesTab version={version} hasIncome={!!settings?.annualIncome} />}
         {tab === "Roommates" && <RoommatesTab />}
         {tab === "Data sources" && <DataTab onImported={() => setVersion((v) => v + 1)} />}

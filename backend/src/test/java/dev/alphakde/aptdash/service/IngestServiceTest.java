@@ -21,8 +21,9 @@ class IngestServiceTest {
     @Autowired ListingRepository listings;
     @Autowired StabilizedService stabilized;
     @MockitoBean GeocodeService geocoder;
+    @MockitoBean BuildingRecordService buildings; // never call the city's API from tests
 
-    static final GeocodeService.Place CROWN_HEIGHTS = new GeocodeService.Place(40.6745, -73.9560, "Brooklyn", "Crown Heights");
+    static final GeocodeService.Place CROWN_HEIGHTS = new GeocodeService.Place(40.6745, -73.9560, "Brooklyn", "Crown Heights", null);
 
     @BeforeEach
     void reset() {
@@ -31,7 +32,7 @@ class IngestServiceTest {
     }
 
     private static ParsedListing item(String address, int price, double beds) {
-        return new ParsedListing(address, price, beds, null, null, "streeteasy", Map.of("washerDryer", true), null);
+        return new ParsedListing(address, price, beds, null, null, "streeteasy", Map.of("washerDryer", true), null, null);
     }
 
     @Test
@@ -64,6 +65,106 @@ class IngestServiceTest {
         assertThat(after.status).isEqualTo("touring");
         assertThat(after.notes).isEqualTo("great light");
         assertThat(after.washerDryer).isFalse();
+    }
+
+    private static ParsedListing inHood(String address, String neighborhood) {
+        return new ParsedListing(address, 4800, 2.0, null, null, "streeteasy", Map.of(), null, neighborhood);
+    }
+
+    private static GeocodeService.Place place(String borough, String hood, String label) {
+        return new GeocodeService.Place(40.68, -73.96, borough, hood, label);
+    }
+
+    @Test
+    void picksTheBoroughWhoseNeighborhoodTheEmailNames() {
+        // 10 Lexington Ave exists in Manhattan (Flatiron) and Brooklyn (Clinton Hill).
+        when(geocoder.geocode("10 Lexington Avenue #4D, Brooklyn, NY"))
+                .thenReturn(place("Brooklyn", "Clinton Hill", "10 LEXINGTON AVENUE, Brooklyn, NY, USA"));
+        when(geocoder.geocode("10 Lexington Avenue #4D, Manhattan, NY"))
+                .thenReturn(place("Manhattan", "Flatiron District", "10 LEXINGTON AVENUE, Manhattan, NY, USA"));
+        ingest.ingest(List.of(inHood("10 Lexington Avenue #4D", "Clinton Hill")));
+        var l = listings.findAll().getFirst();
+        assertThat(l.borough).isEqualTo("Brooklyn");
+        assertThat(l.neighborhood).isEqualTo("Clinton Hill");
+    }
+
+    @Test
+    void wrongHouseNumberMeansNotInNyc() {
+        // 55 Jordan Ave is in Jersey City; GeoSearch falls back to 18520 Jordan Ave, Queens.
+        when(geocoder.geocode(anyString())).thenReturn(place("Queens", "St. Albans", "18520 JORDAN AVENUE, Queens, NY, USA"));
+        ingest.ingest(List.of(inHood("55 Jordan Avenue #320", "Mcginley Square")));
+        var l = listings.findAll().getFirst();
+        assertThat(l.borough).isEqualTo(IngestService.NOT_IN_NYC);
+        assertThat(l.lat).isNull();
+    }
+
+    @Test
+    void reingestRelocatesWhenTheNeighborhoodDisagrees() {
+        when(geocoder.geocode(anyString())).thenReturn(place("Staten Island", "Grymes Hill", null));
+        ingest.ingest(List.of(item("97 Grand Avenue #6DD", 4800, 2)));
+        assertThat(listings.findAll().getFirst().borough).isEqualTo("Staten Island");
+
+        when(geocoder.geocode("97 Grand Avenue #6DD, Brooklyn, NY"))
+                .thenReturn(place("Brooklyn", "Clinton Hill", "97 GRAND AVENUE, Brooklyn, NY, USA"));
+        ingest.ingest(List.of(inHood("97 Grand Avenue #6DD", "Clinton Hill")));
+        var l = listings.findAll().getFirst();
+        assertThat(l.borough).isEqualTo("Brooklyn");
+        assertThat(l.commuteMin).isNotNull();
+    }
+
+    @Test
+    void neighborhoodNamesMatchDespiteSpelling() {
+        assertThat(IngestService.sameName("Cypress Hills", "Cypres Hills")).isTrue();
+        assertThat(IngestService.sameName("Prospect-Lefferts Gardens", "Prospect Lefferts Gardens")).isTrue();
+        assertThat(IngestService.sameName("Clinton Hill", "Clinton")).isFalse();
+    }
+
+    @Test
+    void checksTheBuildingRecordWhenTheAddressHasBuildingIds() {
+        when(geocoder.geocode(anyString())).thenReturn(new GeocodeService.Place(40.68, -73.96, "Brooklyn",
+                "Bedford-Stuyvesant", "1044 BEDFORD AVENUE, Brooklyn, NY, USA", "3019500033", "3426102"));
+        when(buildings.fetch(org.mockito.ArgumentMatchers.eq("3426102"), org.mockito.ArgumentMatchers.eq("3019500033"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new BuildingRecordService.Record("996161", 24, 28, 7, 31, 0, 2));
+        org.mockito.Mockito.doCallRealMethod().when(buildings).apply(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        ingest.ingest(List.of(item("1044 Bedford Avenue #6D", 4350, 2)));
+        var l = listings.findAll().getFirst();
+        assertThat(l.hpdBuildingId).isEqualTo("996161");
+        assertThat(l.openClassC).isEqualTo(7);
+        assertThat(l.buildingCheckedAt).isNotNull();
+    }
+
+    @Test
+    void cityApiFailureLeavesTheBuildingUnchecked() {
+        when(geocoder.geocode(anyString())).thenReturn(new GeocodeService.Place(40.68, -73.96, "Brooklyn",
+                "Bedford-Stuyvesant", null, "3019500033", "3426102"));
+        when(buildings.fetch(anyString(), anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new IllegalStateException("service unavailable"));
+        assertThat(ingest.ingest(List.of(item("1044 Bedford Avenue #6D", 4350, 2)))).isEqualTo(new IngestService.Counts(1, 0));
+        assertThat(listings.findAll().getFirst().buildingCheckedAt).isNull();
+    }
+
+    private static ParsedListing seen(boolean offMarket, String when) {
+        return new ParsedListing("950 Bedford Avenue #7C", 4299, 2.0, null, null, "streeteasy", Map.of(), null, null,
+                offMarket, java.time.Instant.parse(when));
+    }
+
+    @Test
+    void offMarketStaysOffUntilANewerEmailShowsItActive() {
+        when(geocoder.geocode(anyString())).thenReturn(null);
+        ingest.ingest(List.of(seen(false, "2026-12-01T12:00:00Z"), seen(true, "2026-12-04T12:00:00Z")));
+        assertThat(listings.findAll().getFirst().offMarket).isTrue();
+
+        // A re-pull replays the older active alert: still off the market.
+        ingest.ingest(List.of(seen(false, "2026-12-01T12:00:00Z")));
+        assertThat(listings.findAll().getFirst().offMarket).isTrue();
+
+        // Relisted later.
+        ingest.ingest(List.of(seen(false, "2026-12-10T12:00:00Z")));
+        var l = listings.findAll().getFirst();
+        assertThat(l.offMarket).isFalse();
+        assertThat(l.lastSeenAt).isEqualTo(java.time.Instant.parse("2026-12-10T12:00:00Z"));
     }
 
     @Test

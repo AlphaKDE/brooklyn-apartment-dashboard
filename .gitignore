@@ -10,3 +10,6 @@ frontend/dist/
 
 # Local secrets
 .env
+
+# Local overrides with Gmail credentials
+backend/config/

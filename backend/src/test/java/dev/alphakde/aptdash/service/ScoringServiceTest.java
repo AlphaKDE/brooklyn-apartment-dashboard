@@ -23,6 +23,61 @@ class ScoringServiceTest {
         return l;
     }
 
+    private static Listing record(Listing l, int units, int classC, int complaints, int heat) {
+        l.buildingCheckedAt = java.time.Instant.now();
+        l.hpdBuildingId = "996161";
+        l.buildingUnits = units;
+        l.openViolations = classC;
+        l.openClassC = classC;
+        l.complaints12m = complaints;
+        l.heatComplaints12m = heat;
+        return l;
+    }
+
+    @Test
+    void uncheckedBuildingCostsNothing() {
+        var b = ScoringService.building(base(l -> {}));
+        assertThat(b.level()).isEqualTo("unknown");
+        assertThat(b.penalty()).isZero();
+    }
+
+    @Test
+    void buildingPenaltyScalesWithSize() {
+        // 1044 Bedford Ave on 2026-12-05: 24 apartments, 7 open Class C, 31 complaints, 0 heat.
+        var bad = ScoringService.building(record(base(l -> {}), 24, 7, 31, 0));
+        assertThat(bad.penalty()).isEqualTo(8); // hazards 5 (capped) + complaints 3
+        assertThat(bad.level()).isEqualTo("bad");
+        assertThat(bad.hpdUrl()).endsWith("/building/996161");
+
+        // The same counts in a 400-unit tower barely register.
+        var tower = ScoringService.building(record(base(l -> {}), 400, 7, 31, 0));
+        assertThat(tower.penalty()).isZero();
+        assertThat(tower.level()).isEqualTo("ok");
+
+        assertThat(ScoringService.building(record(base(l -> {}), 40, 0, 0, 0)).level()).isEqualTo("ok");
+    }
+
+    @Test
+    void heatComplaintsCountDouble() {
+        assertThat(ScoringService.building(record(base(l -> {}), 10, 0, 8, 0)).penalty()).isEqualTo(2);
+        assertThat(ScoringService.building(record(base(l -> {}), 10, 0, 8, 8)).penalty()).isEqualTo(4);
+    }
+
+    @Test
+    void penaltyComesOffTheScoreButNeverFailsAListing() {
+        var clean = scoring.score(base(l -> l.gym = true), s);
+        var rough = scoring.score(record(base(l -> l.gym = true), 24, 7, 31, 0), s);
+        assertThat(rough.score()).isEqualTo(clean.score() - 8);
+        assertThat(rough.passes()).isTrue();
+    }
+
+    @Test
+    void offMarketListingsFailWithAReason() {
+        var r = scoring.score(base(l -> l.offMarket = true), s);
+        assertThat(r.passes()).isFalse();
+        assertThat(r.reasons()).contains("off the market (rented or de-listed)");
+    }
+
     @Test
     void shareSplitsByBedrooms() {
         assertThat(ScoringService.yourShare(5400, 2.0)).isEqualTo(2700.0);

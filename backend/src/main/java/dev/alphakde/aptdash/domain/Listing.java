@@ -43,6 +43,26 @@ public class Listing {
     public boolean stabilized;
     public boolean lottery;
 
+    /** Rented or de-listed according to a saved-listing update email; offMarketSince is that email's date. */
+    // A default lets the schema update add this NOT NULL column to a table that already has rows.
+    @Column(nullable = false, columnDefinition = "boolean default false not null")
+    public boolean offMarket;
+    public Instant offMarketSince;
+    /** Date of the newest alert email that mentioned this unit. */
+    public Instant lastSeenAt;
+
+    // NYC building record (HPD violations/complaints, 311), refreshed weekly. Null until checked.
+    public String bbl;
+    public String bin;
+    public String hpdBuildingId;
+    public Integer buildingUnits;
+    public Integer openViolations;
+    public Integer openClassC;
+    public Integer complaints12m;
+    public Integer heatComplaints12m;
+    public Integer noise311;
+    public Instant buildingCheckedAt;
+
     public String status = "new";
     @Column(length = 4000)
     public String notes = "";

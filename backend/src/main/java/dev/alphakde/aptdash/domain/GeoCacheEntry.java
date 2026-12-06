@@ -12,4 +12,7 @@ public class GeoCacheEntry {
     public Double lon;
     public String borough;
     public String neighborhood;
+    public String label;
+    public String bbl;
+    public String bin;
 }

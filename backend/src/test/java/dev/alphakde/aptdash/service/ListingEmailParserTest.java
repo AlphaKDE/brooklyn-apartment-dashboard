@@ -48,5 +48,49 @@ class ListingEmailParserTest {
     void parsesPriceFormats() {
         assertThat(ListingEmailParser.parseCard("$4500 2 bd 1 ba 12 Main St").price()).isEqualTo(4500);
         assertThat(ListingEmailParser.parseCard("Studio $2,950 9 Clark St").beds()).isEqualTo(0.0);
+        assertThat(ListingEmailParser.parseCard("Condo in Dumbo 1 Main St $1,250,000 2 bd").price()).isNull();
+    }
+
+    @Test
+    void readsTheNeighborhoodBeforeTheAddress() {
+        assertThat(ListingEmailParser.parseCard(
+                "Rental unit in Bedford-Stuyvesant 1134 Fulton Street #4S $4,011 base rent 2 bd").neighborhood())
+                .isEqualTo("Bedford-Stuyvesant");
+        assertThat(ListingEmailParser.parseCard(
+                "RENTAL IN CLINTON HILL 97 Grand Avenue #6DD $4,800 base rent 2 Beds 1 Bath").neighborhood())
+                .isEqualTo("Clinton Hill");
+        var update = ListingEmailParser.parseCard(
+                "Updated listing in 55 Jordan Avenue RENTAL IN MCGINLEY SQUARE 55 Jordan Avenue #320 $2,275 1 Bed");
+        assertThat(update.neighborhood()).isEqualTo("Mcginley Square");
+        assertThat(ListingEmailParser.parseCard("$4500 2 bd 1 ba 12 Main St").neighborhood()).isNull();
+    }
+
+    @Test
+    void detectsRentedAndDelistedUpdates() {
+        assertThat(ListingEmailParser.parseCard(
+                "Rented Rental unit in Greenpoint 183 Guernsey Street #3FF $4,745 base rent 2 bd|2 Baths").offMarket()).isTrue();
+        assertThat(ListingEmailParser.parseCard(
+                "De-listed Rental unit in Bedford-Stuyvesant 126 Sandford Street #9062 $5,600 base rent 2 bd").offMarket()).isTrue();
+        assertThat(ListingEmailParser.parseCard(
+                "RENTAL IN MCGINLEY SQUARE 55 Jordan Avenue #320 $2,275 OFF-MARKET 1 Bed 1 Bath").offMarket()).isTrue();
+        assertThat(ListingEmailParser.parseCard(
+                "Rental unit in Bedford-Stuyvesant 1134 Fulton Street #4S $4,011 base rent 2 bd").offMarket()).isFalse();
+    }
+
+    @Test
+    void stampsListingsWithTheEmailDate() throws Exception {
+        String raw = "Date: Fri, 04 Dec 2026 12:00:00 -0500\r\n"
+                + new String(fixture().readAllBytes(), StandardCharsets.UTF_8);
+        var all = parser.parseEml(new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8)));
+        assertThat(all).isNotEmpty()
+                .allSatisfy(p -> assertThat(p.seenAt()).isEqualTo(java.time.Instant.parse("2026-12-04T17:00:00Z")));
+    }
+
+    @Test
+    void skipsZillowMailThatIsNotAListingAlert() throws Exception {
+        String raw = new String(fixture().readAllBytes(), StandardCharsets.UTF_8)
+                .replaceAll("(?m)^From: .*$", "From: Zillow <my-home@mail.zillow.com>")
+                .replace("Subject: 3 new rentals", "Subject: Your Home Report for 1 Example Street - Zestimate");
+        assertThat(parser.parseEml(new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8)))).isEmpty();
     }
 }

@@ -40,9 +40,52 @@ describe("ListingsTab", () => {
     expect(calls.filter((c) => c.method === "GET").length).toBeGreaterThan(1);
   });
 
+  it("sorts by a column header, toggling direction", async () => {
+    mockFetch({
+      "GET /api/listings": [
+        view({ score: 91 }, { id: 1, address: "A St", price: 5200 }),
+        view({ score: 70 }, { id: 3, address: "B St", price: 3900 }),
+      ],
+    });
+    render(<ListingsTab version={0} />);
+    await screen.findByText("A St");
+    const addresses = () => Array.from(document.querySelectorAll("td.addr a")).map((a) => a.textContent);
+    expect(addresses()).toEqual(["A St", "B St"]); // score, high first
+    await userEvent.click(screen.getByRole("button", { name: /Rent/ }));
+    expect(addresses()).toEqual(["B St", "A St"]); // rent, cheapest first
+    expect(screen.getByRole("columnheader", { name: /Rent/ })).toHaveAttribute("aria-sort", "ascending");
+    await userEvent.click(screen.getByRole("button", { name: /Rent/ }));
+    expect(addresses()).toEqual(["A St", "B St"]);
+  });
+
   it("shows an empty state", async () => {
     mockFetch({ "GET /api/listings": [] });
     render(<ListingsTab version={0} />);
     expect(await screen.findByText(/No listings yet/)).toBeInTheDocument();
+  });
+});
+
+describe("ListingsTab building records", () => {
+  it("shows the building's record with its point penalty and an HPD link", async () => {
+    mockFetch({
+      "GET /api/listings": [
+        view(
+          {
+            score: 47,
+            building: {
+              level: "bad", penalty: 8, hpdUrl: "https://hpdonline.nyc.gov/hpdonline/building/996161",
+              notes: ["24 apartments", "28 open violations, 7 hazardous (Class C)"],
+            },
+          },
+          { id: 1, address: "1044 Bedford Avenue #6D" },
+        ),
+      ],
+    });
+    render(<ListingsTab version={0} />);
+    expect(await screen.findByText("Poor record")).toHaveTextContent("Poor record −8");
+    expect(screen.getByText(/7 hazardous \(Class C\)/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "HPD record for 1044 Bedford Avenue #6D" })).toHaveAttribute(
+      "href", "https://hpdonline.nyc.gov/hpdonline/building/996161",
+    );
   });
 });
