@@ -39,4 +39,22 @@ describe("DataTab", () => {
     await userEvent.click(buttons[0]);
     expect(await screen.findByRole("status")).toHaveTextContent("12,345 Brooklyn buildings loaded. 2 of your listings match.");
   });
+
+  it("shows a pull in progress and the background building checks", async () => {
+    mockFetch({
+      "GET /api/import/status": {
+        ...STATUS,
+        gmailConfigured: true,
+        autoPull: {
+          enabled: true, intervalMinutes: 60, lastRun: "2026-12-06T22:00:00Z", lastOk: true,
+          lastMessage: "84 found: 2 new, 82 updated", nextRun: "2026-12-06T23:00:00Z",
+          runningSince: "2026-12-06T23:00:05Z", buildingChecksLeft: 3,
+        },
+      },
+    });
+    render(<DataTab onImported={() => {}} />);
+    expect(await screen.findByText(/Pulling now/)).toBeInTheDocument();
+    expect(screen.getByText(/Checking NYC building records for 3 listings/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pull StreetEasy/ })).toBeDisabled();
+  });
 });

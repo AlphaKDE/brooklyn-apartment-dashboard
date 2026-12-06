@@ -3,6 +3,7 @@ export interface Listing {
   address: string;
   price: number | null;
   beds: number | null;
+  baths?: number | null;
   url: string | null;
   source: string | null;
   borough: string | null;
@@ -100,6 +101,10 @@ export interface AutoPull {
   lastOk: boolean;
   lastMessage: string | null;
   nextRun: string | null;
+  /** Set while a pull is in progress. */
+  runningSince?: string | null;
+  /** Listings whose NYC building record is still being fetched in the background. */
+  buildingChecksLeft?: number;
 }
 
 export interface ImportStatus {

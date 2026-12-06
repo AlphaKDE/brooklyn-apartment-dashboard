@@ -27,7 +27,10 @@ public class GeocodeService {
     private final GeoCacheRepository cache;
 
     public GeocodeService(RestClient.Builder builder, GeoCacheRepository cache) {
-        this.http = builder.build();
+        var timeouts = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        timeouts.setConnectTimeout(java.time.Duration.ofSeconds(10));
+        timeouts.setReadTimeout(java.time.Duration.ofSeconds(20)); // a hung lookup must not stall an email pull
+        this.http = builder.requestFactory(timeouts).build();
         this.cache = cache;
     }
 

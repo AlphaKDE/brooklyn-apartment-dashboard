@@ -8,8 +8,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Hard filters and the 0-100 score from the targets doc. Points: price 35, commute 25, gym 10,
- * luxury 10, stabilized/lottery 10, no-fee/concession 10, minus up to 10 for the building's
- * NYC maintenance record (see {@link #building}).
+ * luxury 10, stabilized/lottery 10, no-fee/concession 10, bathrooms 10 (see {@link #bathPoints}),
+ * capped at 100, minus up to 10 for the building's NYC maintenance record (see {@link #building}).
  */
 @Service
 public class ScoringService {
@@ -68,6 +68,19 @@ public class ScoringService {
         return (zeroAt - value) / (zeroAt - fullAt);
     }
 
+    static final int BATH_POINTS = 10;
+
+    /**
+     * Sharing is much better with a bathroom each: full points when a 2+ bedroom has a bathroom per
+     * bedroom, half for an extra half bath (1.5), none for a single bathroom. Solo units aren't affected.
+     */
+    static double bathPoints(Double beds, Double baths) {
+        if (beds == null || beds < 2 || baths == null) return 0;
+        if (baths >= Math.floor(beds)) return BATH_POINTS;
+        if (baths > 1) return BATH_POINTS / 2.0;
+        return 0;
+    }
+
     private static boolean yes(Boolean b) {
         return Boolean.TRUE.equals(b);
     }
@@ -116,6 +129,8 @@ public class ScoringService {
         pts += Math.min(lux, 2) * 5;
         if (l.stabilized || l.lottery) pts += 10;
         if (yes(l.noFee) || yes(l.concession)) pts += 10;
+        pts += bathPoints(l.beds, l.baths);
+        pts = Math.min(100, pts);
         Building b = building(l);
         pts = Math.max(0, pts - b.penalty());
 

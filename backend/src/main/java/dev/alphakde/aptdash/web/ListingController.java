@@ -4,6 +4,7 @@ import dev.alphakde.aptdash.domain.Listing;
 import dev.alphakde.aptdash.domain.ListingRepository;
 import dev.alphakde.aptdash.domain.SearchSettingsRepository;
 import dev.alphakde.aptdash.service.CommuteService;
+import dev.alphakde.aptdash.service.BuildingCheckService;
 import dev.alphakde.aptdash.service.IngestService;
 import dev.alphakde.aptdash.service.ListingEmailParser;
 import dev.alphakde.aptdash.service.ListingEmailParser.ParsedListing;
@@ -42,9 +43,11 @@ public class ListingController {
     private final SearchSettingsRepository settings;
     private final ScoringService scoring;
     private final IngestService ingest;
+    private final BuildingCheckService buildingChecks;
 
     public ListingController(ListingRepository repo, SearchSettingsRepository settings, ScoringService scoring,
-                             IngestService ingest) {
+                             IngestService ingest, BuildingCheckService buildingChecks) {
+        this.buildingChecks = buildingChecks;
         this.repo = repo;
         this.settings = settings;
         this.scoring = scoring;
@@ -68,7 +71,9 @@ public class ListingController {
     public IngestService.Counts add(@Valid @RequestBody NewListing body) {
         var p = new ParsedListing(body.address(), body.price(), body.beds(), null, body.url(), "manual",
                 ListingEmailParser.detectFeatures(body.description()), body.description(), null);
-        return ingest.ingest(List.of(p));
+        var counts = ingest.ingest(List.of(p));
+        buildingChecks.checkSoon();
+        return counts;
     }
 
     @PatchMapping("/{id}")

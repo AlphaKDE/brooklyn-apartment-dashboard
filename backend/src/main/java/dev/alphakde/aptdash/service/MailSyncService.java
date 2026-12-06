@@ -26,42 +26,52 @@ public class MailSyncService {
 
     public record Result(int found, int added, int updated) {}
 
+    /**
+     * runningSince is set while a pull is in progress (lastRun is the last one that finished).
+     * buildingChecksLeft counts listings whose NYC building record is still being fetched in the background.
+     */
     public record AutoPull(boolean enabled, long intervalMinutes, Instant lastRun, boolean lastOk, String lastMessage,
-                           Instant nextRun) {}
+                           Instant nextRun, Instant runningSince, int buildingChecksLeft) {}
 
     private final MailImportService mail;
     private final IngestService ingest;
+    private final BuildingCheckService buildingChecks;
     private final boolean enabled;
     private final Duration interval;
     private final ReentrantLock lock = new ReentrantLock();
 
+    private volatile Instant runningSince;
     private volatile Instant lastRun;
     private volatile boolean lastOk;
     private volatile String lastMessage;
     private volatile LocalDate lastSuccessDay;
 
-    public MailSyncService(MailImportService mail, IngestService ingest,
+    public MailSyncService(MailImportService mail, IngestService ingest, BuildingCheckService buildingChecks,
                            @Value("${aptdash.gmail.auto-pull:true}") boolean enabled,
                            @Value("${aptdash.gmail.auto-pull-interval:PT1H}") Duration interval) {
         this.mail = mail;
         this.ingest = ingest;
+        this.buildingChecks = buildingChecks;
         this.enabled = enabled;
         this.interval = interval;
     }
 
     public Result pull(LocalDate since) throws MessagingException {
         if (!lock.tryLock()) throw new IllegalStateException("A Gmail pull is already running; try again in a minute");
+        runningSince = Instant.now();
         try {
             var found = mail.fetch(since);
             var c = ingest.ingest(found);
             var r = new Result(found.size(), c.added(), c.updated());
             record(true, r.found() + " found: " + r.added() + " new, " + r.updated() + " updated");
             lastSuccessDay = LocalDate.now(NYC);
+            buildingChecks.checkSoon();
             return r;
         } catch (MessagingException | RuntimeException e) {
             record(false, e.getMessage());
             throw e;
         } finally {
+            runningSince = null;
             lock.unlock();
         }
     }
@@ -87,7 +97,8 @@ public class MailSyncService {
     public AutoPull status() {
         boolean on = enabled && mail.configured();
         Instant next = on && lastRun != null ? lastRun.plus(interval) : null;
-        return new AutoPull(on, interval.toMinutes(), lastRun, lastOk, lastMessage, next);
+        return new AutoPull(on, interval.toMinutes(), lastRun, lastOk, lastMessage, next, runningSince,
+                buildingChecks.remaining());
     }
 
     private void record(boolean ok, String message) {

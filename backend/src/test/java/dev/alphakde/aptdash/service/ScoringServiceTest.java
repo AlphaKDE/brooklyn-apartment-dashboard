@@ -132,4 +132,27 @@ class ScoringServiceTest {
         assertThat(scoring.score(base(l -> { l.price = 3300; l.beds = 0.0; }), s).passes()).isTrue();
         assertThat(scoring.score(base(l -> { l.price = 3600; l.beds = 0.0; }), s).passes()).isFalse();
     }
+
+    @Test
+    void twoBathsBeatOneForASharedApartment() {
+        var oneBath = scoring.score(base(l -> l.baths = 1.0), s);
+        var bathAndHalf = scoring.score(base(l -> l.baths = 1.5), s);
+        var twoBaths = scoring.score(base(l -> l.baths = 2.0), s);
+        assertThat(bathAndHalf.score()).isEqualTo(oneBath.score() + 5);
+        assertThat(twoBaths.score()).isEqualTo(oneBath.score() + 10);
+        assertThat(ScoringService.bathPoints(3.0, 2.0)).isEqualTo(5); // 3 roommates, 2 baths: partial
+        assertThat(ScoringService.bathPoints(1.0, 1.0)).isZero(); // living alone: one bath is fine
+        assertThat(ScoringService.bathPoints(2.0, null)).isZero();
+    }
+
+    @Test
+    void scoreStaysWithinOneHundred() {
+        var best = scoring.score(base(l -> {
+            l.price = 4000;
+            l.baths = 2.0;
+            l.gym = l.doorman = l.roof = l.noFee = true;
+            l.stabilized = true;
+        }), s);
+        assertThat(best.score()).isEqualTo(100.0);
+    }
 }

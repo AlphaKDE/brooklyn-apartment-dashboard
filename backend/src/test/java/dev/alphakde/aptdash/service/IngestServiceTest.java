@@ -129,7 +129,17 @@ class IngestServiceTest {
         org.mockito.Mockito.doCallRealMethod().when(buildings).apply(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
         ingest.ingest(List.of(item("1044 Bedford Avenue #6D", 4350, 2)));
+        var saved = listings.findAll().getFirst();
+        assertThat(saved.bbl).isEqualTo("3019500033");
+        assertThat(saved.buildingCheckedAt).isNull(); // the import itself never waits on the city's API
+        org.mockito.Mockito.verify(buildings, org.mockito.Mockito.never()).fetch(anyString(), anyString(),
+                org.mockito.ArgumentMatchers.any());
+
+        assertThat(ingest.needingBuildingCheck()).containsExactly(saved.id);
+        assertThat(ingest.checkBuilding(saved.id)).isTrue();
         var l = listings.findAll().getFirst();
+        assertThat(ingest.needingBuildingCheck()).isEmpty();
+        assertThat(l.price).isEqualTo(4350);
         assertThat(l.hpdBuildingId).isEqualTo("996161");
         assertThat(l.openClassC).isEqualTo(7);
         assertThat(l.buildingCheckedAt).isNotNull();
@@ -142,7 +152,10 @@ class IngestServiceTest {
         when(buildings.fetch(anyString(), anyString(), org.mockito.ArgumentMatchers.any()))
                 .thenThrow(new IllegalStateException("service unavailable"));
         assertThat(ingest.ingest(List.of(item("1044 Bedford Avenue #6D", 4350, 2)))).isEqualTo(new IngestService.Counts(1, 0));
+        Long id = listings.findAll().getFirst().id;
+        assertThat(ingest.checkBuilding(id)).isFalse();
         assertThat(listings.findAll().getFirst().buildingCheckedAt).isNull();
+        assertThat(ingest.needingBuildingCheck()).containsExactly(id); // retried after the next pull
     }
 
     private static ParsedListing seen(boolean offMarket, String when) {

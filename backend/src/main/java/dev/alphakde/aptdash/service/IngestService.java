@@ -70,6 +70,39 @@ public class IngestService {
         }
     }
 
+    /** Listings that have building ids but no record yet, or a stale one. */
+    public List<Long> needingBuildingCheck() {
+        Instant fresh = Instant.now().minus(BUILDING_RECORD_TTL);
+        return listings.findAll().stream()
+                .filter(l -> l.bbl != null || l.bin != null)
+                .filter(l -> l.buildingCheckedAt == null || !l.buildingCheckedAt.isAfter(fresh))
+                .map(l -> l.id)
+                .toList();
+    }
+
+    /**
+     * Fetches one listing's building record and saves it. Runs outside any long transaction:
+     * the lookup can take a minute, and the listing is re-read afterwards so an email import that
+     * happened meanwhile isn't overwritten.
+     */
+    public boolean checkBuilding(Long id) {
+        Listing before = listings.findById(id).orElse(null);
+        if (before == null || (before.bbl == null && before.bin == null)) return false;
+        BuildingRecordService.Record r;
+        try {
+            r = buildings.fetch(before.bin, before.bbl, LocalDate.now());
+        } catch (RuntimeException e) {
+            return false; // city API down or slow: try again after the next pull
+        }
+        Listing l = listings.findById(id).orElse(null);
+        if (l == null || !java.util.Objects.equals(l.bbl, before.bbl) || !java.util.Objects.equals(l.bin, before.bin)) {
+            return false; // deleted or relocated while we waited
+        }
+        buildings.apply(l, r);
+        listings.save(l);
+        return true;
+    }
+
     @Transactional
     public Counts ingest(Collection<ParsedListing> items) {
         Set<String> stabilizedKeys = stabilized.keys();
@@ -166,7 +199,8 @@ public class IngestService {
         }
         String building = AddressNormalizer.normalize(l.address);
         l.stabilized = building != null && stabilizedKeys.contains(building);
-        checkBuilding(l);
+        // The building record is fetched later by BuildingCheckService: the city's API is slow, and
+        // waiting for it here kept new listings out of the table until every lookup finished.
     }
 
     /** Borough for an address GeoSearch can't place in NYC, e.g. a Jersey City listing. */

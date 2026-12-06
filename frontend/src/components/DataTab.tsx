@@ -15,6 +15,16 @@ export default function DataTab({ onImported }: { onImported: () => void }) {
     refreshStatus();
   }, []);
 
+  // Keep the status line current while a pull or the background building checks run (App reloads the listings).
+  const pulling = !!status?.autoPull?.runningSince;
+  const checksLeft = status?.autoPull?.buildingChecksLeft ?? 0;
+  const working = pulling || checksLeft > 0;
+  useEffect(() => {
+    if (!working) return;
+    const t = setInterval(refreshStatus, 5000);
+    return () => clearInterval(t);
+  }, [working]);
+
   const run = async (label: string, p: () => Promise<string>) => {
     setBusy(true);
     setMessage({ text: `${label}…`, tone: "info" });
@@ -47,7 +57,7 @@ export default function DataTab({ onImported }: { onImported: () => void }) {
           </label>
           <button
             className="primary"
-            disabled={busy || !gmailOn}
+            disabled={busy || !gmailOn || pulling}
             onClick={() =>
               run("Reading Gmail", async () => {
                 const r = await api.importGmail(since);
@@ -61,6 +71,7 @@ export default function DataTab({ onImported }: { onImported: () => void }) {
         {status?.autoPull?.enabled && (
           <p className="small">
             Pulls automatically every {status.autoPull.intervalMinutes} min while the backend runs.{" "}
+            {pulling && <strong>Pulling now (started {time(status.autoPull.runningSince!)})… </strong>}
             {status.autoPull.lastRun ? (
               <>
                 Last run {time(status.autoPull.lastRun)}:{" "}
@@ -68,7 +79,12 @@ export default function DataTab({ onImported }: { onImported: () => void }) {
                 {time(status.autoPull.nextRun)}.
               </>
             ) : (
-              "First run shortly after startup."
+              !pulling && "First run shortly after startup."
+            )}
+            {checksLeft > 0 && (
+              <>
+                {" "}Checking NYC building records for {checksLeft} listing{checksLeft === 1 ? "" : "s"} in the background.
+              </>
             )}
           </p>
         )}

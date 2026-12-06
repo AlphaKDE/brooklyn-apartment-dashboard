@@ -35,6 +35,7 @@ class ApiTest {
     @Autowired RoommateRepository roommates;
     @MockitoBean GeocodeService geocoder;
     @MockitoBean LotteryService lotteries;
+    @MockitoBean dev.alphakde.aptdash.service.BuildingCheckService buildingChecks; // no city API calls from tests
 
     @BeforeEach
     void setUp() {

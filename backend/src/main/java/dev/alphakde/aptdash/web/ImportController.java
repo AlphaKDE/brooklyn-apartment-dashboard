@@ -2,6 +2,7 @@ package dev.alphakde.aptdash.web;
 
 import dev.alphakde.aptdash.domain.ListingRepository;
 import dev.alphakde.aptdash.domain.StabilizedBuildingRepository;
+import dev.alphakde.aptdash.service.BuildingCheckService;
 import dev.alphakde.aptdash.service.IngestService;
 import dev.alphakde.aptdash.service.ListingEmailParser;
 import dev.alphakde.aptdash.service.MailImportService;
@@ -40,10 +41,13 @@ public class ImportController {
     private final StabilizedBuildingRepository stabilizedRepo;
     private final ListingRepository listingRepo;
     private final MailSyncService mailSync;
+    private final BuildingCheckService buildingChecks;
 
     public ImportController(MailImportService mail, ListingEmailParser parser, IngestService ingest,
                             StabilizedService stabilized, StabilizedBuildingRepository stabilizedRepo,
-                            ListingRepository listingRepo, MailSyncService mailSync) {
+                            ListingRepository listingRepo, MailSyncService mailSync,
+                            BuildingCheckService buildingChecks) {
+        this.buildingChecks = buildingChecks;
         this.listingRepo = listingRepo;
         this.mailSync = mailSync;
         this.mail = mail;
@@ -76,6 +80,7 @@ public class ImportController {
             }
         }
         var c = ingest.ingest(found);
+        buildingChecks.checkSoon();
         return new ImportResult(found.size(), c.added(), c.updated());
     }
 

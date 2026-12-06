@@ -156,7 +156,7 @@ export default function ListingsTab({ version }: { version: number }) {
               {sortHeader("score", "Score", false)}
               <th>Address</th>
               {sortHeader("price", "Rent")}
-              <th className="right">Beds</th>
+              <th className="right">Bed / bath</th>
               {sortHeader("share", "Your share")}
               {sortHeader("commute", "Commute")}
               <th>W/D</th>
@@ -179,7 +179,9 @@ export default function ListingsTab({ version }: { version: number }) {
                     {l.offMarket && <span className="badge bad">Off market</span>}
                   </td>
                   <td className="right num">{money(l.price)}</td>
-                  <td className="right num">{l.beds === 0 ? "studio" : l.beds ?? "?"}</td>
+                  <td className="right num">
+                    {l.beds === 0 ? "studio" : l.beds ?? "?"} / {l.baths ?? "?"}
+                  </td>
                   <td className="right num">{money(r.share)}</td>
                   <td className="right num" title={l.commuteVia ? `via ${l.commuteVia}` : undefined}>
                     {l.commuteMin != null ? (
