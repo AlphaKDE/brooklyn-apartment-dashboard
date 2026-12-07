@@ -13,3 +13,8 @@ frontend/dist/
 
 # Local overrides with Gmail credentials
 backend/config/
+
+# Local build and logs
+backend/app/
+backend/logs/
+.idea/

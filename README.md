@@ -22,6 +22,18 @@ npm install
 npm run dev
 ```
 
+### Run it in the background on Windows
+
+```bat
+scripts\build-app.cmd        :: builds UI + API into backend\app\aptdash.jar (stops the app first)
+scripts\start-app.cmd        :: starts it hidden at http://localhost:8080; logs in backend\logs\aptdash.log
+scripts\stop-app.cmd         :: stops it
+scripts\install-startup.cmd  :: start it whenever you log in (undo: delete aptdash.vbs in shell:startup)
+```
+
+It only runs while you are logged in and the PC is awake. Pulls missed while it
+was off catch up on the next run.
+
 Your data stays in an H2 file database at `backend/data/aptdash.mv.db`, which
 git ignores. That includes listings, roommates, settings and your income.
 
