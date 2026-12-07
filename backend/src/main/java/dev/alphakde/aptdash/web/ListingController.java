@@ -9,6 +9,7 @@ import dev.alphakde.aptdash.service.IngestService;
 import dev.alphakde.aptdash.service.ListingEmailParser;
 import dev.alphakde.aptdash.service.ListingEmailParser.ParsedListing;
 import dev.alphakde.aptdash.service.ScoringService;
+import dev.alphakde.aptdash.service.WatchlistService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -31,7 +32,8 @@ public class ListingController {
     static final Set<String> STATUSES = Set.of("new", "contacted", "touring", "applied", "passed");
 
     public record ListingView(Listing listing, double score, boolean passes, Double share, String tier,
-                              List<String> reasons, List<String> flags, ScoringService.Building building) {}
+                              List<String> reasons, List<String> flags, ScoringService.Building building,
+                              Long watchId) {}
 
     public record NewListing(@NotBlank String address, String url, @Positive int price, Double beds,
                              String description) {}
@@ -44,10 +46,12 @@ public class ListingController {
     private final ScoringService scoring;
     private final IngestService ingest;
     private final BuildingCheckService buildingChecks;
+    private final WatchlistService watchlist;
 
     public ListingController(ListingRepository repo, SearchSettingsRepository settings, ScoringService scoring,
-                             IngestService ingest, BuildingCheckService buildingChecks) {
+                             IngestService ingest, BuildingCheckService buildingChecks, WatchlistService watchlist) {
         this.buildingChecks = buildingChecks;
+        this.watchlist = watchlist;
         this.repo = repo;
         this.settings = settings;
         this.scoring = scoring;
@@ -57,11 +61,13 @@ public class ListingController {
     @GetMapping
     public List<ListingView> list() {
         var s = settings.current();
+        var watched = watchlist.all();
         return repo.findAll().stream()
                 .map(l -> {
                     var r = scoring.score(l, s);
+                    Long watchId = WatchlistService.find(watched, l).map(w -> w.id).orElse(null);
                     return new ListingView(l, r.score(), r.passes(), r.share(), CommuteService.tier(l.commuteMin),
-                            r.reasons(), r.flags(), r.building());
+                            r.reasons(), r.flags(), r.building(), watchId);
                 })
                 .sorted(Comparator.comparingDouble(ListingView::score).reversed())
                 .toList();

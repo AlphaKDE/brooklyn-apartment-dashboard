@@ -6,8 +6,9 @@ import LotteriesTab from "./components/LotteriesTab";
 import RoommatesTab from "./components/RoommatesTab";
 import DataTab from "./components/DataTab";
 import CompareTab from "./components/CompareTab";
+import WatchlistTab from "./components/WatchlistTab";
 
-const TABS = ["Listings", "Solo vs roommate", "Lotteries", "Roommates", "Data sources"] as const;
+const TABS = ["Listings", "Watchlist", "Solo vs roommate", "Lotteries", "Roommates", "Data sources"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -66,6 +67,7 @@ export default function App() {
           ))}
         </nav>
         {tab === "Listings" && <ListingsTab version={version} />}
+        {tab === "Watchlist" && <WatchlistTab version={version} />}
         {tab === "Solo vs roommate" && settings && <CompareTab version={version} settings={settings} />}
         {tab === "Lotteries" && <LotteriesTab version={version} hasIncome={!!settings?.annualIncome} />}
         {tab === "Roommates" && <RoommatesTab />}

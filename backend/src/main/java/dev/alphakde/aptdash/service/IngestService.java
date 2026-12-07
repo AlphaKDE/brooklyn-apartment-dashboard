@@ -233,6 +233,19 @@ public class IngestService {
         return building + "|" + unit.replace("-", "");
     }
 
+    /** The building part of an address as typed, e.g. "53 South 11th Street" for "53 South 11th Street #6D, Brooklyn". */
+    public static String buildingAddress(String address) {
+        if (address == null) return null;
+        String first = address.split(",")[0];
+        var m = UNIT_PART.matcher(first.toUpperCase(Locale.ROOT));
+        return (m.find() ? first.substring(0, m.start()) : first).trim();
+    }
+
+    /** The building in canonical spelling ("53 S 11 ST"), or null when it can't be normalized. */
+    public static String buildingKey(String address) {
+        return address == null ? null : AddressNormalizer.normalize(buildingAddress(address));
+    }
+
     /** Borough for an address GeoSearch can't place in NYC, e.g. a Jersey City listing. */
     public static final String NOT_IN_NYC = "Not found in NYC";
     static final List<String> BOROUGHS = List.of("Brooklyn", "Manhattan", "Queens", "Bronx", "Staten Island");

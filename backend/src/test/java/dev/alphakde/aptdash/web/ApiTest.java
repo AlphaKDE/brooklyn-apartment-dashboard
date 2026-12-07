@@ -3,6 +3,7 @@ package dev.alphakde.aptdash.web;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -33,6 +34,7 @@ class ApiTest {
     @Autowired MockMvc mvc;
     @Autowired ListingRepository listings;
     @Autowired RoommateRepository roommates;
+    @Autowired dev.alphakde.aptdash.domain.WatchedBuildingRepository watched;
     @MockitoBean GeocodeService geocoder;
     @MockitoBean LotteryService lotteries;
     @MockitoBean dev.alphakde.aptdash.service.BuildingCheckService buildingChecks; // no city API calls from tests
@@ -41,6 +43,7 @@ class ApiTest {
     void setUp() {
         listings.deleteAll();
         roommates.deleteAll();
+        watched.deleteAll();
         when(geocoder.geocode(anyString()))
                 .thenReturn(new GeocodeService.Place(40.6745, -73.9560, "Brooklyn", "Crown Heights", null));
     }
@@ -69,6 +72,40 @@ class ApiTest {
                 .andExpect(jsonPath("$[0].reasons[0]").value("no in-unit washer/dryer"));
         mvc.perform(patch("/api/listings/" + id).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"bogus\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void starringAListingWatchesItsBuilding() throws Exception {
+        for (String a : new String[] {"1000 Bergen Street #4B", "1000 Bergen St APT 2A", "12 Pacific St #1"}) {
+            mvc.perform(post("/api/listings").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"address\":\"" + a + "\",\"price\":4000,\"beds\":1}")).andExpect(status().isOk());
+        }
+        long id = listings.findAll().stream().filter(l -> l.address.contains("4B")).findFirst().orElseThrow().id;
+
+        String body = mvc.perform(post("/api/watchlist").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"listingId\":" + id + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.address").value("1000 Bergen Street"))
+                .andReturn().getResponse().getContentAsString();
+        long watchId = ((Number) com.jayway.jsonpath.JsonPath.read(body, "$.id")).longValue();
+        // starring again (or another unit in the building) keeps one entry
+        mvc.perform(post("/api/watchlist").contentType(MediaType.APPLICATION_JSON).content("{\"listingId\":" + id + "}"))
+                .andExpect(jsonPath("$.id").value(watchId));
+
+        mvc.perform(get("/api/watchlist"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].units.length()").value(2))
+                .andExpect(jsonPath("$[0].onMarket").value(2));
+        mvc.perform(get("/api/listings"))
+                .andExpect(jsonPath("$[?(@.listing.address == '1000 Bergen St APT 2A')].watchId").value(org.hamcrest.Matchers.contains((int) watchId)))
+                .andExpect(jsonPath("$[?(@.listing.address == '12 Pacific St #1')].watchId").value(org.hamcrest.Matchers.contains((Object) null)));
+
+        mvc.perform(patch("/api/watchlist/" + watchId).contentType(MediaType.APPLICATION_JSON).content("{\"notes\":\"great light\"}"))
+                .andExpect(jsonPath("$.notes").value("great light"));
+        mvc.perform(delete("/api/watchlist/" + watchId)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/watchlist")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post("/api/watchlist").contentType(MediaType.APPLICATION_JSON).content("{\"listingId\":999999}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

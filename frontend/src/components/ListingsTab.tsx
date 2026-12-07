@@ -59,6 +59,7 @@ export default function ListingsTab({ version }: { version: number }) {
   const [rows, setRows] = useState<ListingView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showFailing, setShowFailing] = useState(false);
+  const [watchedOnly, setWatchedOnly] = useState(false);
   const [statuses, setStatuses] = useState<string[]>(["new", "contacted", "touring", "applied"]);
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "score", dir: "desc" });
 
@@ -72,17 +73,29 @@ export default function ListingsTab({ version }: { version: number }) {
     const sign = sort.dir === "asc" ? 1 : -1;
     return (rows ?? [])
       .filter((r) => (showFailing || r.passes) && statuses.includes(r.listing.status))
+      .filter((r) => !watchedOnly || r.watchId != null)
       .sort((a, b) => {
         const x = get(a), y = get(b);
         if (x == null) return 1; // unknowns last either way
         if (y == null) return -1;
         return (x - y) * sign;
       });
-  }, [rows, showFailing, statuses, sort]);
+  }, [rows, showFailing, watchedOnly, statuses, sort]);
 
   const update = async (id: number, body: Parameters<typeof api.updateListing>[1]) => {
     await api.updateListing(id, body);
     load();
+  };
+
+  // Starring watches the whole building, so every unit in it lights up together.
+  const toggleWatch = async (r: ListingView) => {
+    try {
+      if (r.watchId != null) await api.unwatch(r.watchId);
+      else await api.watch(r.listing.id);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const sortHeader = (key: SortKey, label: string, right = true) => {
@@ -135,6 +148,10 @@ export default function ListingsTab({ version }: { version: number }) {
           <input type="checkbox" checked={showFailing} onChange={(e) => setShowFailing(e.target.checked)} />
           Show listings that fail a hard filter
         </label>
+        <label className="chip">
+          <input type="checkbox" checked={watchedOnly} onChange={(e) => setWatchedOnly(e.target.checked)} />
+          ★ Watched buildings only
+        </label>
         <span className="divider" aria-hidden="true" />
         {STATUSES.map((s) => (
           <label key={s} className="chip">
@@ -153,6 +170,7 @@ export default function ListingsTab({ version }: { version: number }) {
         <table>
           <thead>
             <tr>
+              <th><span className="sr-only">Watch building</span></th>
               {sortHeader("score", "Score", false)}
               <th>Address</th>
               {sortHeader("price", "Rent")}
@@ -172,6 +190,17 @@ export default function ListingsTab({ version }: { version: number }) {
               const l = r.listing;
               return (
                 <tr key={l.id} className={r.passes ? "" : "failing"}>
+                  <td>
+                    <button
+                      className={`star${r.watchId != null ? " on" : ""}`}
+                      aria-pressed={r.watchId != null}
+                      aria-label={`Watch the building at ${l.address}`}
+                      title={r.watchId != null ? "Watching this building. Click to stop." : "Watch this building"}
+                      onClick={() => toggleWatch(r)}
+                    >
+                      {r.watchId != null ? "★" : "☆"}
+                    </button>
+                  </td>
                   <td><span className={`score ${scoreBand(r.score)}`}>{r.score.toFixed(1)}</span></td>
                   <td className="addr">
                     {l.url ? <a href={l.url} target="_blank" rel="noreferrer">{l.address}</a> : l.address}

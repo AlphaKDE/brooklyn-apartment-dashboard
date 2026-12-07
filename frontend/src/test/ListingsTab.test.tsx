@@ -88,4 +88,24 @@ describe("ListingsTab building records", () => {
       "href", "https://hpdonline.nyc.gov/hpdonline/building/996161",
     );
   });
+
+  it("stars a building and can show only watched buildings", async () => {
+    const rows = [
+      view({ score: 91 }, { id: 1, address: "1000 Bergen Street #4B" }),
+      { ...view({ score: 70 }, { id: 3, address: "55 Hanson Place #2C" }), watchId: 4 },
+    ];
+    const calls = mockFetch({ "GET /api/listings": rows, "POST /api/watchlist": { id: 5 }, "DELETE /api/watchlist/4": new Response(null, { status: 204 }) });
+    render(<ListingsTab version={0} />);
+    const star = await screen.findByRole("button", { name: "Watch the building at 1000 Bergen Street #4B" });
+    expect(star).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(star);
+    expect(calls).toContainEqual({ method: "POST", path: "/api/watchlist", body: { listingId: 1 } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Watch the building at 55 Hanson Place #2C" }));
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/watchlist/4")).toBe(true);
+
+    await userEvent.click(screen.getByLabelText(/Watched buildings only/));
+    expect(screen.queryByText("1000 Bergen Street #4B")).not.toBeInTheDocument();
+    expect(screen.getByText("55 Hanson Place #2C")).toBeInTheDocument();
+  });
 });

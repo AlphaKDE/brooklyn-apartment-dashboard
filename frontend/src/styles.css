@@ -283,3 +283,15 @@ select.status[data-status="passed"] { color: var(--color-fg-muted); }
 .compare-addr a { font-weight: 500; text-decoration: none; }
 .score-sm { font-weight: 600; color: var(--color-primary-hover); background: var(--color-info-bg); border-radius: var(--radius-sm); text-align: center; padding: 2px 0; }
 td.addr .badge { margin-top: 4px; }
+
+/* ---------- watchlist ---------- */
+button.star { border: none; background: none; padding: 2px 6px; font-size: 1.15rem; line-height: 1; color: var(--color-fg-muted); min-height: 0; }
+button.star:hover { color: #d97706; background: none; }
+button.star.on { color: #d97706; }
+button.star:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+.watch-list { display: grid; gap: var(--space-4); }
+.watch { display: grid; gap: var(--space-3); }
+.watch header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.watch .area { font-size: 0.85rem; color: var(--color-fg-muted); }
+.watch input { width: 100%; }
+.watch .table-wrap { margin: 0; }

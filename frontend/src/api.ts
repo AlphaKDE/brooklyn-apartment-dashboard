@@ -44,6 +44,35 @@ export interface ListingView {
   reasons: string[];
   flags: string[];
   building?: BuildingSummary;
+  /** Set when this listing's building is on the watchlist. */
+  watchId?: number | null;
+}
+
+export interface WatchUnit {
+  id: number;
+  address: string;
+  price: number | null;
+  beds: number | null;
+  baths: number | null;
+  url: string | null;
+  offMarket: boolean;
+  firstSeen: string | null;
+  status: string;
+}
+
+/** A starred building. newUnits: on the market and first seen after it was starred. */
+export interface WatchedBuilding {
+  id: number;
+  address: string;
+  neighborhood: string | null;
+  borough: string | null;
+  notes: string;
+  createdAt: string;
+  stabilized: boolean;
+  building: BuildingSummary | null;
+  onMarket: number;
+  newUnits: number;
+  units: WatchUnit[];
 }
 
 export interface Settings {
@@ -177,6 +206,10 @@ export const api = {
     files.forEach((f) => form.append("files", f));
     return request<ImportResult>("/api/import/eml", { method: "POST", body: form });
   },
+  watchlist: () => request<WatchedBuilding[]>("/api/watchlist"),
+  watch: (listingId: number) => request<{ id: number }>("/api/watchlist", json("POST", { listingId })),
+  unwatch: (id: number) => request<void>(`/api/watchlist/${id}`, { method: "DELETE" }),
+  watchNotes: (id: number, notes: string) => request<unknown>(`/api/watchlist/${id}`, json("PATCH", { notes })),
   searchZillow: () => request<ZillowResult>("/api/import/zillow", { method: "POST" }),
   refreshBuildings: () => request<{ checked: number; listings: number }>("/api/import/buildings", { method: "POST" }),
   loadStabilized: (borough: string) =>
@@ -185,6 +218,9 @@ export const api = {
 
 export const time = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "-";
+
+export const day = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "-";
 
 export const money = (n: number | null | undefined) =>
   n == null ? "-" : `$${Math.round(n).toLocaleString("en-US")}`;
