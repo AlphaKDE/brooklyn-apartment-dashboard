@@ -106,11 +106,20 @@ public class IngestService {
     @Transactional
     public Counts ingest(Collection<ParsedListing> items) {
         Set<String> stabilizedKeys = stabilized.keys();
+        Map<String, Listing> bySpelling = null; // built on first need
         int added = 0, updated = 0;
         for (ParsedListing p : items) {
             if (p.address() == null || p.address().isBlank()) continue;
             String key = Listing.unitKey(p.address());
             Listing l = listings.findByUnitKey(key).orElse(null);
+            if (l == null) {
+                // The same unit from another site, spelled differently ("S 11th St" vs "South 11th Street").
+                if (bySpelling == null) {
+                    bySpelling = new java.util.HashMap<>();
+                    for (Listing x : listings.findAll()) bySpelling.putIfAbsent(matchKey(x.address), x);
+                }
+                l = bySpelling.get(matchKey(p.address()));
+            }
             boolean isNew = l == null;
             if (isNew) {
                 l = new Listing();
@@ -118,12 +127,14 @@ public class IngestService {
                 l.unitKey = key;
             }
             // Refresh what the source knows; never touch status, notes or confirmed washer/dryer.
+            // A unit first found on one site keeps that site's link when another site lists it too.
+            boolean sameSource = isNew || l.source == null || l.source.equals(p.source());
             if (p.price() != null) l.price = p.price();
             if (p.beds() != null) l.beds = p.beds();
             if (p.baths() != null) l.baths = p.baths();
-            if (p.url() != null) l.url = p.url();
-            if (p.source() != null) l.source = p.source();
-            if (p.raw() != null) l.raw = p.raw();
+            if (p.url() != null && (sameSource || l.url == null)) l.url = p.url();
+            if (p.source() != null && sameSource) l.source = p.source();
+            if (p.raw() != null && sameSource) l.raw = p.raw();
             if (p.neighborhood() != null && !sameName(p.neighborhood(), l.neighborhood)) {
                 // The email names a different neighborhood than the stored location: locate it again.
                 l.lat = l.lon = l.commuteMin = null;
@@ -135,6 +146,7 @@ public class IngestService {
             applyFeatures(l, p.features());
             enrich(l, stabilizedKeys);
             listings.save(l);
+            if (bySpelling != null) bySpelling.putIfAbsent(matchKey(l.address), l);
             if (isNew) added++;
             else updated++;
         }
@@ -201,6 +213,24 @@ public class IngestService {
         l.stabilized = building != null && stabilizedKeys.contains(building);
         // The building record is fetched later by BuildingCheckService: the city's API is slow, and
         // waiting for it here kept new listings out of the table until every lookup finished.
+    }
+
+    private static final java.util.regex.Pattern UNIT_PART = java.util.regex.Pattern.compile(
+            "(?:#|\\bAPT\\b|\\bUNIT\\b|\\bSUITE\\b|\\bSTE\\b|\\bFL(?:OOR)?\\b)\\s*([A-Z0-9-]*)");
+
+    /**
+     * Building and unit in one canonical spelling, for matching a unit across sites:
+     * "53 South 11th Street #6D" and "53 S 11th St APT 6D" both become "53 S 11 ST|6D".
+     */
+    public static String matchKey(String address) {
+        if (address == null) return null;
+        String first = address.split(",")[0].toUpperCase(Locale.ROOT);
+        var m = UNIT_PART.matcher(first);
+        boolean hasUnit = m.find();
+        String building = AddressNormalizer.normalize(hasUnit ? first.substring(0, m.start()) : first);
+        if (building == null) return Listing.unitKey(address);
+        String unit = hasUnit ? (first.substring(m.start()).startsWith("FL") ? "FL" : "") + m.group(1) : "";
+        return building + "|" + unit.replace("-", "");
     }
 
     /** Borough for an address GeoSearch can't place in NYC, e.g. a Jersey City listing. */

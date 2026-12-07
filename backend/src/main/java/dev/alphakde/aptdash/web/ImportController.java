@@ -8,6 +8,7 @@ import dev.alphakde.aptdash.service.ListingEmailParser;
 import dev.alphakde.aptdash.service.MailImportService;
 import dev.alphakde.aptdash.service.MailSyncService;
 import dev.alphakde.aptdash.service.StabilizedService;
+import dev.alphakde.aptdash.service.ZillowSearchService;
 import jakarta.mail.MessagingException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,7 +31,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class ImportController {
     public record ImportResult(int found, int added, int updated) {}
 
-    public record Status(boolean gmailConfigured, Map<String, Long> stabilizedBuildings, MailSyncService.AutoPull autoPull) {}
+    public record Status(boolean gmailConfigured, Map<String, Long> stabilizedBuildings, MailSyncService.AutoPull autoPull,
+                         ZillowSearchService.Status zillowSearch) {}
 
     public record StabilizedResult(String borough, int buildings, int matchingListings) {}
 
@@ -42,11 +44,13 @@ public class ImportController {
     private final ListingRepository listingRepo;
     private final MailSyncService mailSync;
     private final BuildingCheckService buildingChecks;
+    private final ZillowSearchService zillow;
 
     public ImportController(MailImportService mail, ListingEmailParser parser, IngestService ingest,
                             StabilizedService stabilized, StabilizedBuildingRepository stabilizedRepo,
                             ListingRepository listingRepo, MailSyncService mailSync,
-                            BuildingCheckService buildingChecks) {
+                            BuildingCheckService buildingChecks, ZillowSearchService zillow) {
+        this.zillow = zillow;
         this.buildingChecks = buildingChecks;
         this.listingRepo = listingRepo;
         this.mailSync = mailSync;
@@ -61,7 +65,7 @@ public class ImportController {
     public Status status() {
         return new Status(mail.configured(), Map.of(
                 "Brooklyn", stabilizedRepo.countByBorough("Brooklyn"),
-                "Manhattan", stabilizedRepo.countByBorough("Manhattan")), mailSync.status());
+                "Manhattan", stabilizedRepo.countByBorough("Manhattan")), mailSync.status(), zillow.status());
     }
 
     @PostMapping("/gmail")
@@ -69,6 +73,12 @@ public class ImportController {
             throws MessagingException {
         var r = mailSync.pull(since);
         return new ImportResult(r.found(), r.added(), r.updated());
+    }
+
+    /** Runs the Zillow search now (1 request per borough of the monthly RapidAPI plan). */
+    @PostMapping("/zillow")
+    public ZillowSearchService.Result zillow() {
+        return zillow.run();
     }
 
     @PostMapping("/eml")

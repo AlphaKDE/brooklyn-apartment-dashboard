@@ -18,7 +18,8 @@ export default function DataTab({ onImported }: { onImported: () => void }) {
   // Keep the status line current while a pull or the background building checks run (App reloads the listings).
   const pulling = !!status?.autoPull?.runningSince;
   const checksLeft = status?.autoPull?.buildingChecksLeft ?? 0;
-  const working = pulling || checksLeft > 0;
+  const zillow = status?.zillowSearch;
+  const working = pulling || checksLeft > 0 || !!zillow?.runningSince;
   useEffect(() => {
     if (!working) return;
     const t = setInterval(refreshStatus, 5000);
@@ -107,6 +108,50 @@ export default function DataTab({ onImported }: { onImported: () => void }) {
             }}
           />
         </label>
+      </div>
+
+      <div className="card card-pad">
+        <h3>Zillow search</h3>
+        {zillow?.enabled ? (
+          <>
+            <p className="small">
+              <span className="dot on" aria-hidden="true" />
+              Searches Zillow rentals in your commute area every {zillow.intervalHours} h through RapidAPI, including
+              listings Zillow never emails. One request per search
+              {zillow.requestsLeft != null && <> · <strong>{zillow.requestsLeft}</strong> requests left this month</>}.
+            </p>
+            <p className="small">
+              {zillow.runningSince ? (
+                <strong>Searching now (started {time(zillow.runningSince)})…</strong>
+              ) : zillow.lastRun ? (
+                <>
+                  Last search {time(zillow.lastRun)}:{" "}
+                  <span className={zillow.lastOk ? "" : "error"}>{zillow.lastMessage}</span>. Next {time(zillow.nextRun)}.
+                </>
+              ) : (
+                "First search a couple of minutes after startup."
+              )}
+            </p>
+            <button
+              disabled={busy || !!zillow.runningSince}
+              onClick={() =>
+                run("Searching Zillow", async () => {
+                  const r = await api.searchZillow();
+                  return `Zillow: ${r.found} listings found: ${r.added} new, ${r.updated} updated` +
+                    (r.requestsLeft != null ? ` (${r.requestsLeft} requests left this month).` : ".");
+                })
+              }
+            >
+              Search Zillow now
+            </button>
+          </>
+        ) : (
+          <p className="small">
+            <span className="dot off" aria-hidden="true" />
+            Off. Put <code>aptdash.zillow.rapidapi-key</code> in <code>backend/config/secrets.properties</code> and restart
+            the backend to search Zillow directly.
+          </p>
+        )}
       </div>
 
       <div className="card card-pad">

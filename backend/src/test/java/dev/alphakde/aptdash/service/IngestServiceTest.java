@@ -186,4 +186,26 @@ class IngestServiceTest {
         assertThat(ingest.ingest(List.of(item("1 Main St", 4000, 2)))).isEqualTo(new IngestService.Counts(1, 0));
         assertThat(listings.findAll().getFirst().commuteMin).isNull();
     }
+
+    @Test
+    void sameUnitFromAnotherSiteIsOneListing() {
+        when(geocoder.geocode(anyString())).thenReturn(null);
+        ingest.ingest(List.of(new ParsedListing("53 South 11th Street #6D", 4400, 2.0, 1.0, "https://streeteasy.com/x",
+                "streeteasy", Map.of(), null, null)));
+        var c = ingest.ingest(List.of(new ParsedListing("53 S 11th St #6D", 4300, 2.0, 1.0, "https://www.zillow.com/x",
+                "zillow", Map.of(), null, null)));
+        assertThat(c).isEqualTo(new IngestService.Counts(0, 1));
+        var l = listings.findAll().getFirst();
+        assertThat(listings.count()).isEqualTo(1);
+        assertThat(l.price).isEqualTo(4300);
+        assertThat(l.source).isEqualTo("streeteasy"); // keeps the site it was found on first
+        assertThat(l.url).isEqualTo("https://streeteasy.com/x");
+    }
+
+    @Test
+    void matchKeyIgnoresSpelling() {
+        assertThat(IngestService.matchKey("53 South 11th Street #6D")).isEqualTo(IngestService.matchKey("53 S 11th St APT 6D"));
+        assertThat(IngestService.matchKey("1948 Bay Ridge Avenue Floor 2")).isEqualTo(IngestService.matchKey("1948 Bay Ridge Ave #FL2"));
+        assertThat(IngestService.matchKey("53 S 11th St #6D")).isNotEqualTo(IngestService.matchKey("53 S 11th St #6E"));
+    }
 }

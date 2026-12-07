@@ -57,4 +57,28 @@ describe("DataTab", () => {
     expect(screen.getByText(/Checking NYC building records for 3 listings/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pull StreetEasy/ })).toBeDisabled();
   });
+
+  it("runs a Zillow search and reports what's left of the plan", async () => {
+    const zillowSearch = {
+      enabled: true, lastRun: null, lastOk: false, lastMessage: null, nextRun: null, runningSince: null,
+      requestsLeft: 93, intervalHours: 24,
+    };
+    const calls = mockFetch({
+      "GET /api/import/status": { ...STATUS, zillowSearch },
+      "POST /api/import/zillow": { searches: 2, found: 40, added: 12, updated: 3, requestsLeft: 91 },
+    });
+    const onImported = vi.fn();
+    render(<DataTab onImported={onImported} />);
+    expect(await screen.findByText("93")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Search Zillow now" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("40 listings found: 12 new, 3 updated (91 requests left");
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/import/zillow")).toBe(true);
+    expect(onImported).toHaveBeenCalled();
+  });
+
+  it("explains how to turn the Zillow search on", async () => {
+    mockFetch({ "GET /api/import/status": STATUS });
+    render(<DataTab onImported={() => {}} />);
+    expect(await screen.findByText("aptdash.zillow.rapidapi-key")).toBeInTheDocument();
+  });
 });

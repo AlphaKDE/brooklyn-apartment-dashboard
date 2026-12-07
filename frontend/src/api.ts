@@ -107,10 +107,30 @@ export interface AutoPull {
   buildingChecksLeft?: number;
 }
 
+export interface ZillowSearch {
+  enabled: boolean;
+  lastRun: string | null;
+  lastOk: boolean;
+  lastMessage: string | null;
+  nextRun: string | null;
+  runningSince: string | null;
+  requestsLeft: number | null;
+  intervalHours: number;
+}
+
+export interface ZillowResult {
+  searches: number;
+  found: number;
+  added: number;
+  updated: number;
+  requestsLeft: number | null;
+}
+
 export interface ImportStatus {
   gmailConfigured: boolean;
   stabilizedBuildings: Record<string, number>;
   autoPull?: AutoPull;
+  zillowSearch?: ZillowSearch;
 }
 
 export const STATUSES = ["new", "contacted", "touring", "applied", "passed"] as const;
@@ -157,6 +177,7 @@ export const api = {
     files.forEach((f) => form.append("files", f));
     return request<ImportResult>("/api/import/eml", { method: "POST", body: form });
   },
+  searchZillow: () => request<ZillowResult>("/api/import/zillow", { method: "POST" }),
   refreshBuildings: () => request<{ checked: number; listings: number }>("/api/import/buildings", { method: "POST" }),
   loadStabilized: (borough: string) =>
     request<{ buildings: number; matchingListings: number }>(`/api/import/stabilized/${borough}`, { method: "POST" }),
