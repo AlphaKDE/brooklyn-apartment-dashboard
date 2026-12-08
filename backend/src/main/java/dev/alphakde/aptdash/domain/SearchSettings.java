@@ -20,6 +20,9 @@ public class SearchSettings {
     public boolean requireWasherDryer = true;
     public Integer annualIncome;
     public int householdSize = 1;
+    /** Points off (0-10) for the most violent crime nearby; see ScoringService.safety. The default lets the schema update add it to the existing row. */
+    @jakarta.persistence.Column(nullable = false, columnDefinition = "integer default 5 not null")
+    public int crimeWeight = 5;
 
     public List<String> boroughList() {
         if (boroughs == null || boroughs.isBlank()) return List.of();

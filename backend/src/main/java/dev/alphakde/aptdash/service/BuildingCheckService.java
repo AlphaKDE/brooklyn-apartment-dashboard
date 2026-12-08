@@ -49,7 +49,8 @@ public class BuildingCheckService {
         try {
             while (again.getAndSet(false)) {
                 var ids = ingest.needingBuildingCheck();
-                remaining = ids.size();
+                var crimeIds = ingest.needingCrimeCheck();
+                remaining = ids.size() + crimeIds.size();
                 int ok = 0;
                 for (Long id : ids) {
                     if (Thread.currentThread().isInterrupted()) return;
@@ -61,6 +62,17 @@ public class BuildingCheckService {
                     remaining--;
                 }
                 if (!ids.isEmpty()) log.info("Building records: {} of {} checked", ok, ids.size());
+                ok = 0;
+                for (Long id : crimeIds) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    try {
+                        if (ingest.checkCrime(id)) ok++;
+                    } catch (RuntimeException e) {
+                        log.debug("Crime check for listing {} failed: {}", id, e.getMessage());
+                    }
+                    remaining--;
+                }
+                if (!crimeIds.isEmpty()) log.info("Nearby crime: {} of {} checked", ok, crimeIds.size());
             }
         } finally {
             running.set(false);

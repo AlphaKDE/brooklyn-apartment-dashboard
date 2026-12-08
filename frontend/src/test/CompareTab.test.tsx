@@ -6,7 +6,7 @@ import { view } from "./fixtures";
 
 const SETTINGS = {
   idealShare: 2500, maxShare: 2800, maxSoloRent: 3400, maxCommuteMin: 40, fullCommutePointsMin: 20,
-  boroughs: "Brooklyn", requireWasherDryer: true, annualIncome: null, householdSize: 1,
+  boroughs: "Brooklyn", requireWasherDryer: true, annualIncome: null, householdSize: 1, crimeWeight: 5,
 };
 
 describe("CompareTab", () => {

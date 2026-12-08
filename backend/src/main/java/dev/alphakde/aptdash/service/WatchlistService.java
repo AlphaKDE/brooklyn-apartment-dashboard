@@ -23,7 +23,7 @@ public class WatchlistService {
     /** newUnits: units on the market that were first seen after the building was starred. */
     public record WatchView(long id, String address, String neighborhood, String borough, String notes,
                             Instant createdAt, boolean stabilized, ScoringService.Building building,
-                            int onMarket, int newUnits, List<Unit> units) {}
+                            ScoringService.Safety safety, int onMarket, int newUnits, List<Unit> units) {}
 
     private final WatchedBuildingRepository repo;
     private final ListingRepository listings;
@@ -77,13 +77,14 @@ public class WatchlistService {
     /** Every watched building with the units seen there, newest starred first. */
     public List<WatchView> views() {
         List<Listing> all = listings.findAll();
+        int[] ranks = ScoringService.crimeRanks(all);
         return all().stream()
                 .sorted(Comparator.comparing((WatchedBuilding w) -> w.createdAt).reversed())
-                .map(w -> view(w, all.stream().filter(l -> matches(w, l)).toList()))
+                .map(w -> view(w, all.stream().filter(l -> matches(w, l)).toList(), ranks))
                 .toList();
     }
 
-    private WatchView view(WatchedBuilding w, List<Listing> here) {
+    private WatchView view(WatchedBuilding w, List<Listing> here, int[] ranks) {
         if (w.bin == null) { // learn the building id once a unit's NYC record has been checked
             here.stream().map(l -> realBin(l.bin)).filter(Objects::nonNull).findFirst().ifPresent(b -> {
                 w.bin = b;
@@ -97,11 +98,14 @@ public class WatchlistService {
         var record = here.stream().filter(l -> l.buildingCheckedAt != null)
                 .max(Comparator.comparing(l -> l.buildingCheckedAt))
                 .map(ScoringService::building).orElse(null);
+        var safety = here.stream().filter(l -> l.crimeCheckedAt != null)
+                .max(Comparator.comparing(l -> l.crimeCheckedAt))
+                .map(l -> ScoringService.safety(l, ranks, 0)).orElse(null);
         int onMarket = (int) here.stream().filter(l -> !l.offMarket).count();
         int fresh = (int) here.stream()
                 .filter(l -> !l.offMarket && l.firstSeen != null && l.firstSeen.isAfter(w.createdAt)).count();
         return new WatchView(w.id, w.address, w.neighborhood, w.borough, w.notes, w.createdAt,
-                here.stream().anyMatch(l -> l.stabilized), record, onMarket, fresh, units);
+                here.stream().anyMatch(l -> l.stabilized), record, safety, onMarket, fresh, units);
     }
 
     /** BINs ending in 000000 are placeholders for lots without an assigned building. */

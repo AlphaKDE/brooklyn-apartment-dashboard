@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, money, STATUSES, type ListingView } from "../api";
+import SafetyBadge from "./SafetyBadge";
 import ListingsMap from "./ListingsMap";
 
 type SortKey = "score" | "price" | "share" | "commute";
@@ -180,6 +181,7 @@ export default function ListingsTab({ version }: { version: number }) {
               <th>W/D</th>
               <th>Amenities</th>
               <th>Building</th>
+              <th>Nearby crime</th>
               <th>Status</th>
               <th>Check</th>
               <th>Notes</th>
@@ -234,6 +236,7 @@ export default function ListingsTab({ version }: { version: number }) {
                   </td>
                   <td><Amenities r={r} /></td>
                   <td><BuildingCell r={r} /></td>
+                  <td><SafetyBadge safety={r.safety} /></td>
                   <td>
                     <select
                       className="status"

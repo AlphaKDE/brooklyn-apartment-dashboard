@@ -33,7 +33,7 @@ public class ListingController {
 
     public record ListingView(Listing listing, double score, boolean passes, Double share, String tier,
                               List<String> reasons, List<String> flags, ScoringService.Building building,
-                              Long watchId) {}
+                              Long watchId, ScoringService.Safety safety) {}
 
     public record NewListing(@NotBlank String address, String url, @Positive int price, Double beds,
                              String description) {}
@@ -62,12 +62,14 @@ public class ListingController {
     public List<ListingView> list() {
         var s = settings.current();
         var watched = watchlist.all();
-        return repo.findAll().stream()
+        var all = repo.findAll();
+        int[] ranks = ScoringService.crimeRanks(all);
+        return all.stream()
                 .map(l -> {
-                    var r = scoring.score(l, s);
+                    var r = scoring.score(l, s, ranks);
                     Long watchId = WatchlistService.find(watched, l).map(w -> w.id).orElse(null);
                     return new ListingView(l, r.score(), r.passes(), r.share(), CommuteService.tier(l.commuteMin),
-                            r.reasons(), r.flags(), r.building(), watchId);
+                            r.reasons(), r.flags(), r.building(), watchId, r.safety());
                 })
                 .sorted(Comparator.comparingDouble(ListingView::score).reversed())
                 .toList();

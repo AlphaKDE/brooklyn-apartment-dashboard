@@ -9,13 +9,62 @@ import org.springframework.stereotype.Service;
 /**
  * Hard filters and the 0-100 score from the targets doc. Points: price 35, commute 25, gym 10,
  * luxury 10, stabilized/lottery 10, no-fee/concession 10, bathrooms 10 (see {@link #bathPoints}),
- * capped at 100, minus up to 10 for the building's NYC maintenance record (see {@link #building}).
+ * capped at 100, minus up to 10 for the building's NYC maintenance record (see {@link #building})
+ * and up to the user's crime weight for violent crime nearby (see {@link #safety}).
  */
 @Service
 public class ScoringService {
 
     public record Result(boolean passes, double score, Double share, List<String> reasons, List<String> flags,
-                         Building building) {}
+                         Building building, Safety safety) {}
+
+    /**
+     * Violent crime within 400 m, ranked against the user's other listing locations.
+     * level: "low" (bottom third), "average", "high" (top third) or "unknown" (not checked, or
+     * too few checked listings to compare). percentile: share of other locations with less.
+     */
+    public record Safety(String level, Integer percentile, int penalty, List<String> notes) {}
+
+    static final int MIN_TO_RANK = 5;
+
+    /** Violent-crime counts of every checked location (each building once), sorted, for {@link #safety}. */
+    public static int[] crimeRanks(List<Listing> all) {
+        java.util.Map<String, Integer> byPlace = new java.util.HashMap<>();
+        for (Listing l : all) {
+            if (l.crimeViolent != null && l.lat != null && l.lon != null) {
+                byPlace.put(String.format(java.util.Locale.ROOT, "%.4f,%.4f", l.lat, l.lon), l.crimeViolent);
+            }
+        }
+        return byPlace.values().stream().mapToInt(Integer::intValue).sorted().toArray();
+    }
+
+    /**
+     * Penalty: none at or below the median location, rising linearly to {@code weight} points for
+     * the most violent spot among the user's listings.
+     */
+    public static Safety safety(Listing l, int[] ranks, int weight) {
+        if (l.crimeCheckedAt == null || l.crimeViolent == null) {
+            return new Safety("unknown", null, 0, List.of("Nearby crime not checked yet"));
+        }
+        List<String> notes = new ArrayList<>();
+        notes.add(String.format("%d violent crimes and %d felonies reported within %d m in the latest 12 months of NYPD data",
+                l.crimeViolent, nz(l.crimeFelonies), CrimeService.RADIUS_M));
+        if (l.crimeShootings != null && l.crimeShootings > 0) {
+            notes.add(l.crimeShootings + (l.crimeShootings == 1 ? " shooting" : " shootings") + " within " + CrimeService.RADIUS_M + " m");
+        }
+        if (ranks == null || ranks.length < MIN_TO_RANK) return new Safety("unknown", null, 0, notes);
+        int below = 0, same = 0;
+        for (int v : ranks) {
+            if (v < l.crimeViolent) below++;
+            else if (v == l.crimeViolent) same++;
+        }
+        int pct = (int) Math.round(100.0 * (below + Math.max(0, same - 1) / 2.0) / Math.max(1, ranks.length - 1));
+        pct = Math.max(0, Math.min(100, pct));
+        notes.add("More violent crime nearby than " + pct + "% of your listings' locations");
+        String level = pct < 34 ? "low" : pct < 67 ? "average" : "high";
+        int penalty = (int) Math.round(Math.max(0, Math.min(10, weight)) * Math.max(0, pct - 50) / 50.0);
+        return new Safety(level, pct, penalty, notes);
+    }
 
     /** level: "ok", "watch" (1-4 points off), "bad" (5+ off) or "unknown" (not checked yet). */
     public record Building(String level, int penalty, List<String> notes, String hpdUrl) {}
@@ -86,6 +135,11 @@ public class ScoringService {
     }
 
     public Result score(Listing l, SearchSettings s) {
+        return score(l, s, null);
+    }
+
+    /** ranks: from {@link #crimeRanks}; null skips the crime comparison. */
+    public Result score(Listing l, SearchSettings s, int[] ranks) {
         List<String> reasons = new ArrayList<>();
         List<String> flags = new ArrayList<>();
         Double share = yourShare(l.price, l.beds);
@@ -132,8 +186,9 @@ public class ScoringService {
         pts += bathPoints(l.beds, l.baths);
         pts = Math.min(100, pts);
         Building b = building(l);
-        pts = Math.max(0, pts - b.penalty());
+        Safety safe = safety(l, ranks, s.crimeWeight);
+        pts = Math.max(0, pts - b.penalty() - safe.penalty());
 
-        return new Result(reasons.isEmpty(), Math.round(pts * 10) / 10.0, share, reasons, flags, b);
+        return new Result(reasons.isEmpty(), Math.round(pts * 10) / 10.0, share, reasons, flags, b, safe);
     }
 }

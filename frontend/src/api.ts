@@ -35,6 +35,14 @@ export interface BuildingSummary {
   hpdUrl: string | null;
 }
 
+/** Violent crime within 400 m, ranked against your other listing locations. */
+export interface Safety {
+  level: "low" | "average" | "high" | "unknown";
+  percentile: number | null;
+  penalty: number;
+  notes: string[];
+}
+
 export interface ListingView {
   listing: Listing;
   score: number;
@@ -46,6 +54,7 @@ export interface ListingView {
   building?: BuildingSummary;
   /** Set when this listing's building is on the watchlist. */
   watchId?: number | null;
+  safety?: Safety;
 }
 
 export interface WatchUnit {
@@ -70,6 +79,7 @@ export interface WatchedBuilding {
   createdAt: string;
   stabilized: boolean;
   building: BuildingSummary | null;
+  safety?: Safety | null;
   onMarket: number;
   newUnits: number;
   units: WatchUnit[];
@@ -85,6 +95,8 @@ export interface Settings {
   requireWasherDryer: boolean;
   annualIncome: number | null;
   householdSize: number;
+  /** Points off (0-10) for the most violent crime nearby among your listings. */
+  crimeWeight?: number;
 }
 
 export interface Lottery {

@@ -24,9 +24,11 @@ public class IngestService {
     private final CommuteService commute;
     private final StabilizedService stabilized;
     private final BuildingRecordService buildings;
+    private final CrimeService crime;
 
     public IngestService(ListingRepository listings, GeocodeService geocoder, CommuteService commute,
-                         StabilizedService stabilized, BuildingRecordService buildings) {
+                         StabilizedService stabilized, BuildingRecordService buildings, CrimeService crime) {
+        this.crime = crime;
         this.listings = listings;
         this.geocoder = geocoder;
         this.commute = commute;
@@ -35,6 +37,39 @@ public class IngestService {
     }
 
     static final Duration BUILDING_RECORD_TTL = Duration.ofDays(7);
+    /** NYPD data is published quarterly; a monthly refresh is plenty. */
+    static final Duration CRIME_TTL = Duration.ofDays(30);
+
+    /** Listings with a location in NYC but no nearby-crime counts yet, or stale ones. */
+    public List<Long> needingCrimeCheck() {
+        if (!crime.enabled()) return List.of();
+        Instant fresh = Instant.now().minus(CRIME_TTL);
+        return listings.findAll().stream()
+                .filter(l -> l.lat != null && l.lon != null && !NOT_IN_NYC.equals(l.borough))
+                .filter(l -> l.crimeCheckedAt == null || !l.crimeCheckedAt.isAfter(fresh))
+                .map(l -> l.id)
+                .toList();
+    }
+
+    /** Fetches and saves one listing's nearby-crime counts, outside any transaction (see {@link #checkBuilding(Long)}). */
+    public boolean checkCrime(Long id) {
+        Listing before = listings.findById(id).orElse(null);
+        if (before == null || before.lat == null || before.lon == null) return false;
+        CrimeService.Counts c;
+        try {
+            c = crime.fetch(before.lat, before.lon, LocalDate.now());
+        } catch (RuntimeException e) {
+            return false; // city API down or slow: try again after the next pull
+        }
+        Listing l = listings.findById(id).orElse(null);
+        if (l == null || !java.util.Objects.equals(l.lat, before.lat) || !java.util.Objects.equals(l.lon, before.lon)) return false;
+        l.crimeViolent = c.violent();
+        l.crimeFelonies = c.felonies();
+        l.crimeShootings = c.shootings();
+        l.crimeCheckedAt = Instant.now();
+        listings.save(l);
+        return true;
+    }
 
     /** Re-checks every listing's building record (and finds the building ids of older listings). */
     @Transactional

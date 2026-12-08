@@ -63,6 +63,12 @@ public class Listing {
     public Integer noise311;
     public Instant buildingCheckedAt;
 
+    // Felonies reported within 400 m over the latest 12 months of NYPD data, refreshed monthly. Null until checked.
+    public Integer crimeViolent;
+    public Integer crimeFelonies;
+    public Integer crimeShootings;
+    public Instant crimeCheckedAt;
+
     public String status = "new";
     @Column(length = 4000)
     public String notes = "";

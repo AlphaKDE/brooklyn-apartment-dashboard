@@ -108,4 +108,22 @@ describe("ListingsTab building records", () => {
     expect(screen.queryByText("1000 Bergen Street #4B")).not.toBeInTheDocument();
     expect(screen.getByText("55 Hanson Place #2C")).toBeInTheDocument();
   });
+
+  it("shows nearby crime with the counts behind it", async () => {
+    mockFetch({
+      "GET /api/listings": [
+        view({ score: 80, safety: { level: "high", percentile: 90, penalty: 4, notes: ["40 violent crimes and 120 felonies reported within 400 m"] } },
+          { id: 1, address: "1000 Bergen Street #4B" }),
+        view({ score: 70, safety: { level: "unknown", percentile: null, penalty: 0, notes: ["Nearby crime not checked yet"] } },
+          { id: 2, address: "55 Hanson Place #2C" }),
+      ],
+    });
+    render(<ListingsTab version={0} />);
+    const row = (await screen.findByText("1000 Bergen Street #4B")).closest("tr")!;
+    const badge = within(row).getByText(/High/);
+    expect(badge).toHaveAttribute("title", expect.stringContaining("40 violent crimes"));
+    expect(within(row).getByText("−4")).toBeInTheDocument();
+    const other = screen.getByText("55 Hanson Place #2C").closest("tr")!;
+    expect(within(other).getByText("Not checked")).toBeInTheDocument();
+  });
 });

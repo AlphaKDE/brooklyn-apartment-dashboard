@@ -83,6 +83,23 @@ export default function SettingsPanel({ settings, onSave }: { settings: Settings
       </section>
 
       <section>
+        <h2>Safety</h2>
+        <label>
+          Nearby-crime penalty: {draft.crimeWeight ?? 5} pts max
+          <input
+            type="range"
+            min={0}
+            max={10}
+            value={draft.crimeWeight ?? 5}
+            onChange={(e) => edit({ ...draft, crimeWeight: Number(e.target.value) })}
+          />
+        </label>
+        <p className="small" style={{ margin: 0 }}>
+          Points off for violent crime within a 5-minute walk, compared with your other listings. 0 turns it off.
+        </p>
+      </section>
+
+      <section>
         <h2>Lotteries</h2>
         <label className="money-input">
           Annual income

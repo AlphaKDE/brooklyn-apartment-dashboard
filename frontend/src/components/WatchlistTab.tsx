@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, day, money, type WatchedBuilding, type WatchUnit } from "../api";
+import SafetyBadge from "./SafetyBadge";
 
 const RECORD_LABEL = { ok: "Clean record", watch: "Some issues", bad: "Poor record", unknown: "Not checked" } as const;
 const RECORD_TONE = { ok: "good", watch: "warn", bad: "bad", unknown: "" } as const;
@@ -42,6 +43,7 @@ function BuildingCard({ w, onChange }: { w: WatchedBuilding; onChange: () => voi
             {RECORD_LABEL[record.level]}
           </span>
         )}
+        {w.safety && <SafetyBadge safety={w.safety} />}
         {record?.hpdUrl && (
           <a className="small" href={record.hpdUrl} target="_blank" rel="noreferrer">HPD record ↗</a>
         )}

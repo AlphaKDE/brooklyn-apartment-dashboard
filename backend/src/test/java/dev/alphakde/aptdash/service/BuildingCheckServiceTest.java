@@ -42,4 +42,14 @@ class BuildingCheckServiceTest {
         release.countDown();
         verify(ingest, timeout(2000)).checkBuilding(2L);
     }
+
+    @Test
+    void nearbyCrimeIsCheckedInTheSamePass() {
+        when(ingest.needingBuildingCheck()).thenReturn(List.of(1L), List.of());
+        when(ingest.needingCrimeCheck()).thenReturn(List.of(1L, 3L), List.of());
+        var checks = new BuildingCheckService(ingest);
+        checks.checkSoon();
+        verify(ingest, timeout(2000)).checkCrime(3L);
+        verify(ingest).checkBuilding(1L);
+    }
 }

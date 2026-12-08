@@ -155,4 +155,58 @@ class ScoringServiceTest {
         }), s);
         assertThat(best.score()).isEqualTo(100.0);
     }
+
+    private static Listing crime(Listing l, double lat, int violent) {
+        l.lat = lat;
+        l.lon = -73.95;
+        l.crimeViolent = violent;
+        l.crimeFelonies = violent * 3;
+        l.crimeShootings = 0;
+        l.crimeCheckedAt = java.time.Instant.now();
+        return l;
+    }
+
+    @Test
+    void uncheckedCrimeCostsNothing() {
+        var r = scoring.score(base(l -> {}), s, new int[] {1, 2, 3, 4, 5});
+        assertThat(r.safety().level()).isEqualTo("unknown");
+        assertThat(r.safety().penalty()).isZero();
+    }
+
+    @Test
+    void crimeIsRankedAgainstYourOtherListingLocations() {
+        var listings = new java.util.ArrayList<Listing>();
+        for (int i = 0; i <= 10; i++) { final int v = i * 10; final double lat = 40.60 + i * 0.01; listings.add(base(l -> crime(l, lat, v))); }
+        // a second unit in the same building counts once
+        listings.add(base(l -> crime(l, 40.60, 0)));
+        int[] ranks = ScoringService.crimeRanks(listings);
+        assertThat(ranks).hasSize(11);
+
+        var quiet = ScoringService.safety(listings.get(0), ranks, 5);
+        assertThat(quiet.level()).isEqualTo("low");
+        assertThat(quiet.percentile()).isZero();
+        assertThat(quiet.penalty()).isZero();
+
+        var middle = ScoringService.safety(listings.get(5), ranks, 5);
+        assertThat(middle.level()).isEqualTo("average");
+        assertThat(middle.penalty()).isZero(); // nothing off at or below the median
+
+        var worst = ScoringService.safety(listings.get(10), ranks, 5);
+        assertThat(worst.level()).isEqualTo("high");
+        assertThat(worst.percentile()).isEqualTo(100);
+        assertThat(worst.penalty()).isEqualTo(5);
+        assertThat(ScoringService.safety(listings.get(10), ranks, 0).penalty()).isZero(); // weight 0 turns it off
+        assertThat(worst.notes().getFirst()).contains("100 violent crimes", "within 400 m");
+
+        double before = scoring.score(listings.get(10), s).score();
+        assertThat(scoring.score(listings.get(10), s, ranks).score()).isEqualTo(before - 5);
+    }
+
+    @Test
+    void tooFewLocationsToCompare() {
+        var l = base(x -> crime(x, 40.6, 50));
+        var safety = ScoringService.safety(l, new int[] {50, 60}, 5);
+        assertThat(safety.level()).isEqualTo("unknown");
+        assertThat(safety.notes().getFirst()).contains("50 violent crimes");
+    }
 }
