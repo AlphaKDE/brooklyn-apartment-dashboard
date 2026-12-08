@@ -44,12 +44,14 @@ class BuildingCheckServiceTest {
     }
 
     @Test
-    void nearbyCrimeIsCheckedInTheSamePass() {
+    void nearbyCrimeIsCheckedFirstInTheSamePass() {
         when(ingest.needingBuildingCheck()).thenReturn(List.of(1L), List.of());
         when(ingest.needingCrimeCheck()).thenReturn(List.of(1L, 3L), List.of());
         var checks = new BuildingCheckService(ingest);
         checks.checkSoon();
-        verify(ingest, timeout(2000)).checkCrime(3L);
-        verify(ingest).checkBuilding(1L);
+        var order = org.mockito.Mockito.inOrder(ingest);
+        verify(ingest, timeout(2000)).checkBuilding(1L);
+        order.verify(ingest).checkCrime(3L); // crime first: quicker, and building records refresh weekly
+        order.verify(ingest).checkBuilding(1L);
     }
 }

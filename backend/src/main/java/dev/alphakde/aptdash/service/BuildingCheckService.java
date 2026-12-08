@@ -51,18 +51,8 @@ public class BuildingCheckService {
                 var ids = ingest.needingBuildingCheck();
                 var crimeIds = ingest.needingCrimeCheck();
                 remaining = ids.size() + crimeIds.size();
+                // Crime first: one quick lookup per spot, versus a slow weekly refresh of building records.
                 int ok = 0;
-                for (Long id : ids) {
-                    if (Thread.currentThread().isInterrupted()) return;
-                    try {
-                        if (ingest.checkBuilding(id)) ok++;
-                    } catch (RuntimeException e) {
-                        log.debug("Building check for listing {} failed: {}", id, e.getMessage());
-                    }
-                    remaining--;
-                }
-                if (!ids.isEmpty()) log.info("Building records: {} of {} checked", ok, ids.size());
-                ok = 0;
                 for (Long id : crimeIds) {
                     if (Thread.currentThread().isInterrupted()) return;
                     try {
@@ -73,6 +63,17 @@ public class BuildingCheckService {
                     remaining--;
                 }
                 if (!crimeIds.isEmpty()) log.info("Nearby crime: {} of {} checked", ok, crimeIds.size());
+                ok = 0;
+                for (Long id : ids) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    try {
+                        if (ingest.checkBuilding(id)) ok++;
+                    } catch (RuntimeException e) {
+                        log.debug("Building check for listing {} failed: {}", id, e.getMessage());
+                    }
+                    remaining--;
+                }
+                if (!ids.isEmpty()) log.info("Building records: {} of {} checked", ok, ids.size());
             }
         } finally {
             running.set(false);
