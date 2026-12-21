@@ -40,6 +40,8 @@ public class ZillowSearchService {
     /** First run looks back this far; later runs overlap the last one. */
     static final int FIRST_LOOKBACK_DAYS = 14;
     static final int LOOKBACK_DAYS = 3;
+    /** After a failed run (say the PC just woke and the network isn't up yet), try again this soon. */
+    static final Duration RETRY_AFTER_FAILURE = Duration.ofHours(1);
 
     public record Result(int searches, int found, int added, int updated, Integer requestsLeft) {}
 
@@ -141,9 +143,18 @@ public class ZillowSearchService {
         return s == null || s.isBlank() ? null : Instant.parse(s);
     }
 
-    /** Due when it has never run, or the last run (even a failed one) is an interval ago. */
+    /** Due when it has never run, the last run is an interval ago, or it failed an hour ago. */
     boolean due(Instant now) {
-        return lastRun == null || !lastRun.plus(interval).isAfter(now);
+        if (lastRun == null) return true;
+        Duration wait = lastOk ? interval : RETRY_AFTER_FAILURE.compareTo(interval) < 0 ? RETRY_AFTER_FAILURE : interval;
+        return !lastRun.plus(wait).isAfter(now);
+    }
+
+    /** Days to search back: enough to cover the time since the last good run (the PC may have been off), 3 to 14. */
+    static int lookbackDays(Instant lastSuccess, Instant now) {
+        if (lastSuccess == null) return FIRST_LOOKBACK_DAYS;
+        long gap = Duration.between(lastSuccess, now).toDays() + 1;
+        return (int) Math.max(LOOKBACK_DAYS, Math.min(FIRST_LOOKBACK_DAYS, gap));
     }
 
     public boolean configured() {
@@ -169,7 +180,7 @@ public class ZillowSearchService {
         runningSince = Instant.now();
         try {
             SearchSettings s = settings.findById(1L).orElseGet(SearchSettings::new);
-            int days = lastSuccess == null ? FIRST_LOOKBACK_DAYS : LOOKBACK_DAYS;
+            int days = lookbackDays(lastSuccess, Instant.now());
             List<ParsedListing> found = new ArrayList<>();
             int searches = 0;
             String stopped = null;

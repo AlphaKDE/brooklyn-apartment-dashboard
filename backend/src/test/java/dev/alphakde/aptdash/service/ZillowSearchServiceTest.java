@@ -190,4 +190,13 @@ class ZillowSearchServiceTest {
         assertThat(zillow.calls.getFirst()).containsEntry("swlat", "40.64").containsEntry("nelon", "-73.90")
                 .doesNotContainKey("location").containsEntry("status", "for_rent");
     }
+
+    @Test
+    void looksBackFarEnoughToCoverTimeTheAppWasOff() {
+        var now = Instant.parse("2026-12-21T01:00:00Z");
+        assertThat(ZillowSearchService.lookbackDays(null, now)).isEqualTo(14);
+        assertThat(ZillowSearchService.lookbackDays(now.minus(Duration.ofHours(12)), now)).isEqualTo(3);
+        assertThat(ZillowSearchService.lookbackDays(now.minus(Duration.ofDays(8)), now)).isEqualTo(9);
+        assertThat(ZillowSearchService.lookbackDays(now.minus(Duration.ofDays(40)), now)).isEqualTo(14);
+    }
 }
